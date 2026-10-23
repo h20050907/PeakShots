@@ -15,6 +15,10 @@ struct DialWheelView: View {
     var bottomGlowColor: Color? = nil
     var glowIntensityForIndex: ((Int) -> CGFloat)? = nil
     var onSelectionChanged: ((Int) -> Void)? = nil
+    // 無級調節：放開後不吸附刻度，並持續回報連續刻度位置 (0 ... items.count-1)
+    var isContinuous: Bool = false
+    var onContinuousValue: ((CGFloat) -> Void)? = nil
+    var externalValue: CGFloat? = nil // 外部驅動的連續位置 (例如一鍵歸零)，非拖曳中時同步轉盤
     
     // 連續浮點位置：拖曳時 1:1 無段平滑跟手，放開時自動吸附至整數刻度
     @State private var continuousIndex: CGFloat? = nil
@@ -22,7 +26,7 @@ struct DialWheelView: View {
     
     // 每個刻度的視覺高度間距與滑動靈敏度
     private let itemSpacing: CGFloat = 26.0
-    private let dragSensitivity: CGFloat = 9.2
+    var dragSensitivity: CGFloat = 9.2
     
     var body: some View {
         let activeFloatIndex = continuousIndex ?? CGFloat(selectedIndex)
@@ -190,6 +194,17 @@ struct DialWheelView: View {
             .frame(width: finalWidth, height: wheelHeight)
             .clipShape(RoundedRectangle(cornerRadius: 13))
             .contentShape(RoundedRectangle(cornerRadius: 13))
+            .onChange(of: externalValue) { _, newValue in
+                guard dragStartFloatIndex == nil, let v = newValue else { return }
+                if abs((continuousIndex ?? CGFloat(selectedIndex)) - v) > 0.08 {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) { continuousIndex = v }
+                }
+            }
+            .onChange(of: selectedIndex) { _, newValue in
+                if dragStartFloatIndex == nil, let c = continuousIndex, Int(round(c)) != newValue {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) { continuousIndex = nil }
+                }
+            }
             .highPriorityGesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
@@ -214,6 +229,7 @@ struct DialWheelView: View {
                         }
                         
                         continuousIndex = clampedFloat
+                        onContinuousValue?(max(0, min(maxIdx, clampedFloat)))
                         
                         // 當跨過整數刻度時即時觸發機械震動與相機參數更新
                         let nearestIdx = max(0, min(items.count - 1, Int(round(clampedFloat))))
@@ -241,11 +257,14 @@ struct DialWheelView: View {
                                         continuousIndex = nil
                                     }
                                     onSelectionChanged?(targetIdx)
+                                    onContinuousValue?(CGFloat(targetIdx))
                                     return
                                 }
                             }
-                            withAnimation(.spring(response: 0.2, dampingFraction: 0.85)) {
-                                continuousIndex = nil
+                            if !isContinuous {
+                                withAnimation(.spring(response: 0.2, dampingFraction: 0.85)) {
+                                    continuousIndex = nil
+                                }
                             }
                             return
                         }
@@ -256,6 +275,19 @@ struct DialWheelView: View {
                         let currentFloat = continuousIndex ?? startFloat
                         let projectedFloat = currentFloat + max(-3.5, min(3.5, inertiaSteps))
                         let finalIdx = max(0, min(items.count - 1, Int(round(projectedFloat))))
+                        
+                        if isContinuous {
+                            let f = max(0, min(CGFloat(items.count - 1), projectedFloat))
+                            if finalIdx != selectedIndex {
+                                HapticService.shared.tick()
+                                selectedIndex = finalIdx
+                            }
+                            withAnimation(.interpolatingSpring(stiffness: 120, damping: 20)) {
+                                continuousIndex = f
+                            }
+                            onContinuousValue?(f)
+                            return
+                        }
                         
                         if finalIdx != selectedIndex {
                             HapticService.shared.tick()

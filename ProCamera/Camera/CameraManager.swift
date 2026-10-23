@@ -119,8 +119,11 @@ final class CameraManager: NSObject, ObservableObject {
     
     // 黑柔觀景窗即時預覽 (由 CameraPreviewView 註冊，在主執行緒接收合成後的影像)
     var mistPreviewHandler: ((CGImage?) -> Void)?
+    /// UI 的 100% 對應舊版 70% 的實際光暈強度
+    static let mistMaxStrength: CGFloat = 0.7
     private var lastMistPreviewTime: Double = 0.0
     private var mistPreviewActive: Bool = false
+    private var isAppActiveForGPU: Bool = true
     
     @Published var displayedMegapixels: Int = 24 // HUD 抬頭穩定解析度顯示，變焦滑行中鎖定目標值，100% 零閃爍
     @Published var lastCapturedImage: UIImage? = nil
@@ -344,6 +347,15 @@ final class CameraManager: NSObject, ObservableObject {
         super.init()
         checkPermissions()
         loadLatestThumbnailFromLibrary()
+        // 背景時 iOS 禁止提交 GPU 工作，黑柔預覽需在離開前景時停止，避免被系統終止
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.isAppActiveForGPU = false
+            self?.mistPreviewHandler?(nil)
+        }
+        nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.isAppActiveForGPU = true
+        }
     }
     
     deinit {
@@ -2059,6 +2071,15 @@ final class CameraManager: NSObject, ObservableObject {
         wbPush(device)
     }
     
+    /// 無級黑柔：level 為 0...10 的連續刻度位置 (10 = 100%)
+    func setBlackMistLevel(_ level: CGFloat) {
+        let clamped = max(0, min(10, level))
+        let pct = Int(round(clamped * 10.0))
+        let idx = Int(round(clamped))
+        if self.blackMistIntensity != pct { self.blackMistIntensity = pct }
+        if self.blackMistIndex != idx { self.blackMistIndex = idx }
+    }
+    
     func setBlackMist(index: Int) {
         self.blackMistIndex = index
         self.blackMistIntensity = index * 10
@@ -2115,7 +2136,7 @@ final class CameraManager: NSObject, ObservableObject {
     /// 黑柔濾鏡 (照片)：光暈在縮小尺寸計算後放大，再以 Screen 疊加回完整解析度原圖
     func applyBlackMistFilter(to inputImage: UIImage, intensity: Int) -> UIImage {
         guard intensity > 0, let ciInput = CIImage(image: inputImage) else { return inputImage }
-        let f = CGFloat(intensity) / 100.0
+        let f = CGFloat(intensity) / 100.0 * CameraManager.mistMaxStrength
         let extent = ciInput.extent
         
         let workWidth: CGFloat = 1400.0
@@ -2472,9 +2493,9 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
         }
         
         // 黑柔觀景窗即時預覽 (高光提取 -> 模糊 -> Screen 疊加)
-        let mistFraction = CGFloat(self.blackMistIntensity) / 100.0
+        let mistFraction = CGFloat(self.blackMistIntensity) / 100.0 * CameraManager.mistMaxStrength
         if mistFraction > 0 {
-            if now - self.lastMistPreviewTime >= 0.028, let pb = CMSampleBufferGetImageBuffer(sampleBuffer) {
+            if self.isAppActiveForGPU, now - self.lastMistPreviewTime >= 0.028, let pb = CMSampleBufferGetImageBuffer(sampleBuffer) {
                 self.lastMistPreviewTime = now
                 self.mistPreviewActive = true
                 if let img = self.renderMistPreview(from: pb, fraction: mistFraction) {

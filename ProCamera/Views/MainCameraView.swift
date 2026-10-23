@@ -407,7 +407,7 @@ struct MainCameraView: View {
                                 // [風格模式] 黑柔調節 (MIST) (尺寸與 EV 轉盤 100% 絕對一致)
                                 VStack(spacing: 4) {
                                     Button(action: {
-                                        if camera.blackMistIndex != 0 {
+                                        if camera.blackMistIntensity != 0 {
                                             HapticService.shared.opticalDetent()
                                             withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
                                                 camera.resetBlackMist()
@@ -415,11 +415,11 @@ struct MainCameraView: View {
                                         }
                                     }) {
                                         HStack(spacing: 3) {
-                                            Text(camera.blackMistIndex == 0 ? "MIST" : "MIST \(camera.blackMistIntensity)%")
+                                            Text(camera.blackMistIntensity == 0 ? "MIST" : "MIST \(camera.blackMistIntensity)%")
                                                 .font(.system(size: 11, weight: .heavy, design: .monospaced))
                                                 .foregroundColor(.white)
                                                 .tracking(1.0)
-                                            if camera.blackMistIndex != 0 {
+                                            if camera.blackMistIntensity != 0 {
                                                 Image(systemName: "arrow.counterclockwise")
                                                     .font(.system(size: 9, weight: .bold))
                                                     .foregroundColor(.white.opacity(0.85))
@@ -442,9 +442,12 @@ struct MainCameraView: View {
                                         glowIntensityForIndex: { idx in
                                             CGFloat(idx) / 10.0
                                         },
-                                        onSelectionChanged: { newIdx in
-                                            camera.setBlackMist(index: newIdx)
-                                        }
+                                        isContinuous: true,
+                                        onContinuousValue: { v in
+                                            camera.setBlackMistLevel(v)
+                                        },
+                                        externalValue: CGFloat(camera.blackMistIntensity) / 10.0,
+                                        dragSensitivity: 13.0
                                     )
                                 }
                                 .frame(width: 102, height: 202.0)

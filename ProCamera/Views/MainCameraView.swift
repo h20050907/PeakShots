@@ -81,7 +81,9 @@ struct MainCameraView: View {
                             .padding(.top, 4)
                         }
                         
-                        Spacer(minLength: 4)
+                        // 轉盤模組與直方圖的間距：與下方按鈕間距完全一致 (固定 10pt，對稱美觀)
+                        Color.clear
+                            .frame(height: 10)
                         
                         // (3) 左側滾輪區 (ZStack 疊加，尺寸、位置與邊框 100% 絕對一致，模式切換零位移)：
                         // 標準模式下為快門速度滾輪 (SHUTTER)；

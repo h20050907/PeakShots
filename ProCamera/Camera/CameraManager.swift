@@ -951,13 +951,20 @@ final class CameraManager: NSObject, ObservableObject {
     
     // MARK: - 實體鏡頭切換防黑屏快照凍結遮罩
     
-    /// 從即時 VideoDataOutput 取出最新一幀並轉為 UIImage
+    /// 從即時 VideoDataOutput 取出最新一幀並轉為 UIImage (若開啟黑柔則同步套用黑柔光暈效果，確保切換鏡頭時黑柔效果不中斷)
     private func captureCurrentPreviewSnapshot() -> UIImage? {
         pixelBufferLock.lock()
         guard let pb = self.latestPixelBuffer else {
             pixelBufferLock.unlock()
             return nil
         }
+        
+        let mistFraction = CGFloat(self.blackMistIntensity) / 100.0 * CameraManager.mistMaxStrength
+        if mistFraction > 0, let mistCG = self.renderMistPreview(from: pb, fraction: mistFraction) {
+            pixelBufferLock.unlock()
+            return UIImage(cgImage: mistCG)
+        }
+        
         let ciImage = CIImage(cvPixelBuffer: pb)
         pixelBufferLock.unlock()
         
@@ -2508,6 +2515,7 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
             
             self.isAwaitingNewLensFirstFrame = false
             self.awaitingNewLensDeviceID = nil
+            self.lastMistPreviewTime = 0.0 // 重置時間戳，確保新鏡頭送達第一幀時 100% 立即渲染黑柔，零延遲
             self.dismissFreezeOverlay()
             
             if let action = self.pendingPostSwitchAction {
@@ -2518,19 +2526,9 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
             }
         }
         
-        // 切換鏡頭期間 (含等待新鏡頭啟動與新感光元件 AE 測光收斂的前 3~4 幀)，暫停直方圖計算，
-        // 保持直方圖凍結於切換前的穩定分佈，徹底消除切換瞬間黑屏或測光未收斂導致的跳動與暗部警示閃爍！
-        if self.isLensSwitchInProgress {
-            if !self.isAwaitingNewLensFirstFrame {
-                if self.newLensWarmupFramesRemaining > 0 {
-                    self.newLensWarmupFramesRemaining -= 1
-                    return
-                } else {
-                    self.isLensSwitchInProgress = false
-                }
-            } else {
-                return
-            }
+        // 若新鏡頭的第一幀尚未送達，略過後續處理 (畫面由包含黑柔效果之定格遮罩保護)
+        if self.isAwaitingNewLensFirstFrame {
+            return
         }
         
         let now = CACurrentMediaTime()
@@ -2544,6 +2542,7 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
         }
         
         // 黑柔觀景窗即時預覽 (高光提取 -> 模糊 -> Screen 疊加)
+        // 核心修正：新鏡頭送達第一幀即立即渲染黑柔，鏡頭切換全程黑柔光暈持續存在，絕不消失！
         let mistFraction = CGFloat(self.blackMistIntensity) / 100.0 * CameraManager.mistMaxStrength
         if mistFraction > 0 {
             if self.isAppActiveForGPU, now - self.lastMistPreviewTime >= 0.028, let pb = CMSampleBufferGetImageBuffer(sampleBuffer) {
@@ -2556,6 +2555,16 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
         } else if self.mistPreviewActive {
             self.mistPreviewActive = false
             DispatchQueue.main.async { [weak self] in self?.mistPreviewHandler?(nil) }
+        }
+        
+        // 只有即時直方圖計算在新鏡頭暖機期間 (約 6 幀) 暫停，防止感光元件 AE 測光未收斂時暗部警示閃爍
+        if self.isLensSwitchInProgress {
+            if self.newLensWarmupFramesRemaining > 0 {
+                self.newLensWarmupFramesRemaining -= 1
+                return
+            } else {
+                self.isLensSwitchInProgress = false
+            }
         }
         
         guard showHistogram else { return }

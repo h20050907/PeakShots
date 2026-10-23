@@ -38,14 +38,13 @@ struct ExposureDialWheelBase: View {
                             startPoint: .top,
                             endPoint: .bottom
                         ))
-                        : AnyShapeStyle(isDragging ? accentColor.opacity(0.85) : Color.white.opacity(0.16)),
-                        lineWidth: isDragging ? 1.4 : 1.0
+                        : AnyShapeStyle(Color.white.opacity(0.16)),
+                        lineWidth: 1.0
                     )
-                    .shadow(color: (isDragging && topGlowColor == nil) ? accentColor.opacity(0.55) : Color.clear, radius: 8)
-                    .animation(.easeInOut(duration: 0.22), value: isDragging)
             )
             .frame(width: width, height: height)
             .clipShape(RoundedRectangle(cornerRadius: 13))
+            .transaction { $0.animation = nil }
     }
 }
 
@@ -255,19 +254,6 @@ struct ExposureDialWheelView: View {
             }
             .frame(width: finalWidth, height: wheelHeight)
             .clipShape(RoundedRectangle(cornerRadius: 13))
-            .overlay(
-                Group {
-                    if isChromeHidden {
-                        RoundedRectangle(cornerRadius: 13)
-                            .stroke(
-                                activeAccentColor.opacity(isTouched ? 0.85 : 0.0),
-                                lineWidth: isTouched ? 1.4 : 1.0
-                            )
-                            .shadow(color: isTouched ? activeAccentColor.opacity(0.55) : Color.clear, radius: 8)
-                            .animation(.easeInOut(duration: 0.22), value: isTouched)
-                    }
-                }
-            )
             .contentShape(RoundedRectangle(cornerRadius: 13))
             .onChange(of: externalValue) { _, newValue in
                 guard dragStartFloatIndex == nil, let v = newValue else { return }

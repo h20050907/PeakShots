@@ -167,13 +167,12 @@ struct CameraHUDOverlay: View {
                 .opacity(showGrid ? 1.0 : 0.0)
                 .animation(.easeInOut(duration: 0.25), value: showGrid)
                 
-                // 1.5 黑柔濾鏡 (Black Mist) 觀景窗即時高光光暈疊加 (僅高光處綻放光暈，暗部 100% 保持純淨對比度)
-                if camera.blackMistIntensity > 0, let bloom = camera.viewfinderBloomImage {
-                    Image(uiImage: bloom)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
+                // 1.5 黑柔濾鏡 (Black Mist) 觀景窗即時微氛圍
+                if camera.blackMistIntensity > 0 {
+                    let mistFraction = Double(camera.blackMistIntensity) / 100.0
+                    Color(red: 1.0, green: 0.97, blue: 0.92)
+                        .opacity(mistFraction * 0.03)
                         .blendMode(.screen)
-                        .opacity(Double(camera.blackMistIntensity) / 100.0 * 1.1)
                         .allowsHitTesting(false)
                 }
                 
@@ -242,11 +241,11 @@ struct CameraHUDOverlay: View {
                             .cornerRadius(3)
                         
                         // 白平衡 (WB) 狀態顯示：
-                        // 自動白平衡 (AWB)：僅顯示 "AWB"，不顯示多餘數值 (符合需求)
+                        // 自動白平衡：僅顯示 "WB"，不顯示多餘數值
                         // 手動模式 (風格模式調節)：顯示絕對色溫數值 (例如 5200K，若有色調偏移則附帶顯示)
                         HStack(spacing: 2) {
                             if camera.isAutoWhiteBalance {
-                                Text("AWB")
+                                Text("WB")
                                     .font(.system(size: 8.5, weight: .heavy, design: .monospaced))
                                     .foregroundColor(.white.opacity(0.85))
                             } else {

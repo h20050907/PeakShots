@@ -26,12 +26,12 @@ struct DialWheelView: View {
     
     var body: some View {
         let activeFloatIndex = continuousIndex ?? CGFloat(selectedIndex)
-        let isCompact = (customWidth != nil && customWidth! < 60)
-        let finalWidth = customWidth ?? 86.0
+        let isCompact = (customWidth != nil && customWidth! < 65)
+        let finalWidth = customWidth ?? 100.0
         let activeAccentColor = secondaryColorForIndex?(selectedIndex) ?? accentColor
         let selectedGlow = glowIntensityForIndex?(selectedIndex) ?? 0.0
         
-        VStack(spacing: 5) {
+        VStack(spacing: 4) {
             // 轉盤名稱標題 (點擊標題可快速歸零至預設檔位：AUTO 或 0.0 EV / 0% MIST)
             if showTitle && !title.isEmpty {
                 Button(action: {
@@ -46,17 +46,17 @@ struct DialWheelView: View {
                 }) {
                     HStack(spacing: 3) {
                         Text(title)
-                            .font(.system(size: isCompact ? 8.5 : 10, weight: .heavy, design: .monospaced))
+                            .font(.system(size: isCompact ? 9.5 : 11, weight: .heavy, design: .monospaced))
                             .foregroundColor(activeAccentColor)
                             .tracking(isCompact ? 0.5 : 1.0)
                         if selectedIndex != defaultIndex {
                             Image(systemName: "arrow.counterclockwise")
-                                .font(.system(size: isCompact ? 6.5 : 8, weight: .bold))
+                                .font(.system(size: isCompact ? 7.5 : 9, weight: .bold))
                                 .foregroundColor(activeAccentColor.opacity(0.85))
                         }
                     }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 4)
+                    .frame(height: 24)
+                    .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -68,9 +68,9 @@ struct DialWheelView: View {
                     .fill(
                         LinearGradient(
                             colors: [
-                                Color.black.opacity(0.88),
-                                Color(white: 0.15).opacity(0.88),
-                                Color.black.opacity(0.88)
+                                Color.black.opacity(0.92),
+                                Color(white: 0.16).opacity(0.92),
+                                Color.black.opacity(0.92)
                             ],
                             startPoint: .top,
                             endPoint: .bottom
@@ -84,42 +84,15 @@ struct DialWheelView: View {
                             )
                     )
                 
-                // 兩端大氣顏色漸層 (例如色溫轉盤頂部亮藍、底部亮橘；色調轉盤頂部亮綠、底部亮洋紅)
-                if let topGlow = topGlowColor {
-                    VStack {
-                        LinearGradient(
-                            colors: [topGlow.opacity(0.48), topGlow.opacity(0)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        .frame(height: 54)
-                        Spacer()
-                    }
-                    .allowsHitTesting(false)
-                }
-                
-                if let bottomGlow = bottomGlowColor {
-                    VStack {
-                        Spacer()
-                        LinearGradient(
-                            colors: [bottomGlow.opacity(0), bottomGlow.opacity(0.48)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        .frame(height: 54)
-                    }
-                    .allowsHitTesting(false)
-                }
-                
                 // 中央指示窗與指針 (黑柔時往 100% 呈現呼吸柔焦光暈)
                 HStack(spacing: 0) {
                     Rectangle()
                         .fill(activeAccentColor)
-                        .frame(width: isCompact ? 4.5 : 6, height: 2.2)
+                        .frame(width: isCompact ? 5 : 7, height: 2.2)
                     Spacer()
                     Rectangle()
                         .fill(activeAccentColor)
-                        .frame(width: isCompact ? 4.5 : 6, height: 2.2)
+                        .frame(width: isCompact ? 5 : 7, height: 2.2)
                 }
                 .frame(height: itemSpacing)
                 .background(activeAccentColor.opacity(0.13))
@@ -137,28 +110,28 @@ struct DialWheelView: View {
                         let floatDist = abs(CGFloat(idx) - activeFloatIndex)
                         let isSelected = (idx == selectedIndex)
                         let proximity = max(0.0, 1.0 - floatDist / 2.5)
-                        let itemColor = secondaryColorForIndex?(idx) ?? (isSelected ? activeAccentColor : Color.white.opacity(0.22 + 0.35 * proximity))
+                        let itemColor = secondaryColorForIndex?(idx) ?? (isSelected ? activeAccentColor : Color.white.opacity(0.24 + 0.38 * proximity))
                         let itemGlow = glowIntensityForIndex?(idx) ?? 0.0
                         
-                        HStack(spacing: isCompact ? 3.5 : 6) {
+                        HStack(spacing: isCompact ? 4 : 7) {
                             // 機械刻度線
                             Rectangle()
                                 .fill(itemColor)
-                                .frame(width: isSelected ? (isCompact ? 7.5 : 11) : (idx % 2 == 0 ? (isCompact ? 5 : 7) : (isCompact ? 3 : 4.5)), height: isSelected ? 2.0 : 1.2)
+                                .frame(width: isSelected ? (isCompact ? 8.5 : 12) : (idx % 2 == 0 ? (isCompact ? 5.5 : 8) : (isCompact ? 3.5 : 5)), height: isSelected ? 2.0 : 1.2)
                                 .shadow(color: itemColor.opacity(itemGlow * 0.9), radius: itemGlow * 6.0)
                             
                             // 刻度數值 (黑柔濾鏡愈接近 100% 光暈愈強烈)
                             Text(items[idx])
-                                .font(.system(size: isCompact ? (isSelected ? 9.5 : 8.5) : (isSelected ? 12.5 : 11),
+                                .font(.system(size: isCompact ? (isSelected ? 10.5 : 9.5) : (isSelected ? 13.5 : 12.0),
                                               weight: isSelected ? .bold : .medium,
                                               design: .monospaced))
-                                .foregroundColor(isSelected ? itemColor : Color.white.opacity(0.30 + 0.48 * proximity))
+                                .foregroundColor(isSelected ? itemColor : Color.white.opacity(0.32 + 0.48 * proximity))
                                 .shadow(color: itemColor.opacity(itemGlow * 0.95), radius: itemGlow * 8.0)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
                                 .frame(maxWidth: .infinity, alignment: isCompact ? .center : .leading)
                         }
-                        .padding(.horizontal, isCompact ? 3 : 6)
+                        .padding(.horizontal, isCompact ? 4 : 8)
                         .frame(height: itemSpacing)
                         .scaleEffect(0.86 + 0.18 * max(0.0, 1.0 - floatDist / 2.0))
                     }
@@ -166,23 +139,41 @@ struct DialWheelView: View {
                 .offset(y: centerCalculation)
                 .allowsHitTesting(false)
                 
-                // 上下邊緣漸層遮罩，營造立體滾輪圓柱感
+                // 上下邊緣光暈漸層與立體圓柱遮罩
                 VStack {
-                    LinearGradient(
-                        colors: [Color.black.opacity(0.88), Color.black.opacity(0)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .frame(height: 34)
+                    if let topGlow = topGlowColor {
+                        LinearGradient(
+                            colors: [topGlow.opacity(0.88), topGlow.opacity(0.40), Color.clear],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: 52)
+                    } else {
+                        LinearGradient(
+                            colors: [Color.black.opacity(0.88), Color.clear],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: 34)
+                    }
                     
                     Spacer()
                     
-                    LinearGradient(
-                        colors: [Color.black.opacity(0), Color.black.opacity(0.88)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .frame(height: 34)
+                    if let bottomGlow = bottomGlowColor {
+                        LinearGradient(
+                            colors: [Color.clear, bottomGlow.opacity(0.40), bottomGlow.opacity(0.88)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: 52)
+                    } else {
+                        LinearGradient(
+                            colors: [Color.clear, Color.black.opacity(0.88)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: 34)
+                    }
                 }
                 .allowsHitTesting(false)
             }

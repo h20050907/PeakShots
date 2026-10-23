@@ -84,29 +84,29 @@ final class CameraManager: NSObject, ObservableObject {
     @Published var isStyleMode: Bool = false // 是否處於風格模式 (連點兩下切換)
     
     // 1. 白平衡 (White Balance)
+    // 相對色溫檔位：簡明短數字，無冗長尾綴
     static let relativeTempSteps: [Int] = [
-        -1000, -800, -600, -500, -400, -300, -200, -100, 0, 100, 200, 300, 400, 500, 600, 800, 1000
+        -1000, -800, -600, -400, -200, 0, 200, 400, 600, 800, 1000
     ]
     static let relativeTintSteps: [Int] = [
-        -25, -20, -15, -12, -9, -6, -3, 0, 3, 6, 9, 12, 15, 20, 25
+        -20, -15, -10, -5, 0, 5, 10, 15, 20
     ]
     
     @Published var isAutoWhiteBalance: Bool = true
     @Published var currentWhiteBalanceKelvin: Int = 5200 // 絕對色溫 (例如 5200K)
     @Published var currentWhiteBalanceTint: Int = 0      // 絕對色調 (例如 +4)
-    @Published var relativeTempOffset: Int = 0           // 相對色溫偏移 (例如 +200K, -300K, 0)
+    @Published var baseSceneKelvin: Float = 5200.0       // 現場自動白平衡基準環境色溫
+    @Published var baseSceneTint: Float = 0.0            // 現場自動白平衡基準環境色調
+    @Published var relativeTempOffset: Int = 0           // 相對色溫偏移 (例如 +200, -400, 0)
     @Published var relativeTintOffset: Int = 0           // 相對色調偏移 (例如 +5, -10, 0)
-    @Published var relativeTempIndex: Int = 8            // 對應 relativeTempSteps (預設 0 的 index = 8)
-    @Published var relativeTintIndex: Int = 7            // 對應 relativeTintSteps (預設 0 的 index = 7)
+    @Published var relativeTempIndex: Int = 5            // 對應 relativeTempSteps (預設 0 的 index = 5)
+    @Published var relativeTintIndex: Int = 4            // 對應 relativeTintSteps (預設 0 的 index = 4)
     
     // 2. 黑柔濾鏡 (Black Mist Diffusion)
     @Published var blackMistIntensity: Int = 0           // 0..100 (%)
     @Published var blackMistIndex: Int = 0               // 0..10 (default 0 = 0%)
-    @Published var viewfinderBloomImage: UIImage? = nil  // 觀景窗即時高光光暈貼圖 (純高光綻放，暗部 100% 保持對比度)
     
-    private var lastBloomPreviewTime: Double = 0.0
     private var lastSceneWBCheckTime: Double = 0.0
-    private var lastAppliedSceneKelvin: Float = 5200.0
     
     @Published var displayedMegapixels: Int = 24 // HUD 抬頭穩定解析度顯示，變焦滑行中鎖定目標值，100% 零閃爍
     @Published var lastCapturedImage: UIImage? = nil
@@ -1876,8 +1876,8 @@ final class CameraManager: NSObject, ObservableObject {
     func resetWhiteBalanceToAuto() {
         self.relativeTempOffset = 0
         self.relativeTintOffset = 0
-        self.relativeTempIndex = 8
-        self.relativeTintIndex = 7
+        self.relativeTempIndex = 5
+        self.relativeTintIndex = 4
         self.isAutoWhiteBalance = true
         self.applyWhiteBalanceOnSessionQueue(forceAuto: true)
     }
@@ -1907,17 +1907,16 @@ final class CameraManager: NSObject, ObservableObject {
                     }
                     let currentGains = device.deviceWhiteBalanceGains
                     let currentValues = device.temperatureAndTintValues(for: currentGains)
-                    self.lastAppliedSceneKelvin = currentValues.temperature
+                    self.baseSceneKelvin = currentValues.temperature
+                    self.baseSceneTint = currentValues.tint
                     DispatchQueue.main.async {
                         self.currentWhiteBalanceKelvin = Int(round(currentValues.temperature))
                         self.currentWhiteBalanceTint = Int(round(currentValues.tint))
                     }
                 } else {
-                    let sceneGains = (device.whiteBalanceMode == .continuousAutoWhiteBalance) ? device.deviceWhiteBalanceGains : device.grayWorldDeviceWhiteBalanceGains
-                    let sceneValues = device.temperatureAndTintValues(for: sceneGains)
-                    
-                    let targetKelvin = max(2400, min(8500, sceneValues.temperature + tempOffset))
-                    let targetTint = max(-60, min(60, sceneValues.tint + tintOffset))
+                    // 以穩定的基準色溫進行相對偏移，避免畫面來回震盪
+                    let targetKelvin = max(2400, min(8500, self.baseSceneKelvin + tempOffset))
+                    let targetTint = max(-60, min(60, self.baseSceneTint + tintOffset))
                     
                     if device.isWhiteBalanceModeSupported(.locked) {
                         let targetTempAndTint = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(
@@ -1931,8 +1930,6 @@ final class CameraManager: NSObject, ObservableObject {
                         gains.blueGain = max(1.0, min(maxGain, gains.blueGain))
                         device.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
                     }
-                    
-                    self.lastAppliedSceneKelvin = sceneValues.temperature
                     
                     DispatchQueue.main.async {
                         self.currentWhiteBalanceKelvin = Int(round(targetKelvin))
@@ -1949,110 +1946,31 @@ final class CameraManager: NSObject, ObservableObject {
     func setBlackMist(index: Int) {
         self.blackMistIndex = index
         self.blackMistIntensity = index * 10
-        if index == 0 {
-            DispatchQueue.main.async {
-                self.viewfinderBloomImage = nil
-            }
-        }
     }
     
     func resetBlackMist() {
         self.blackMistIndex = 0
         self.blackMistIntensity = 0
-        DispatchQueue.main.async {
-            self.viewfinderBloomImage = nil
-        }
-    }
-    
-    /// 觀景窗即時高光光暈貼圖生成 (~15fps，僅光亮處暈開，暗部 100% 保持純淨對比度)
-    func generateViewfinderBloom(from pixelBuffer: CVPixelBuffer) {
-        let ciImg = CIImage(cvPixelBuffer: pixelBuffer)
-        let w = ciImg.extent.width
-        guard w > 0 else { return }
-        
-        let targetWidth: CGFloat = 360.0
-        let scale = targetWidth / w
-        let downscaled = ciImg.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-        
-        let mistFraction = CGFloat(self.blackMistIntensity) / 100.0
-        
-        // 嚴格高光提取：僅針對亮度 > 0.68 的強光 (燈光、反光、夕陽等) 提取光暈
-        // 確保 100% 不碰觸暗部與中間調，避免觀景窗發白灰霧
-        let slope: CGFloat = 3.6
-        let bias: CGFloat = -0.68 * slope
-        guard let filter = CIFilter(name: "CIColorMatrix") else { return }
-        filter.setValue(downscaled, forKey: kCIInputImageKey)
-        filter.setValue(CIVector(x: slope, y: 0, z: 0, w: 0), forKey: "inputRVector")
-        filter.setValue(CIVector(x: 0, y: slope, z: 0, w: 0), forKey: "inputGVector")
-        filter.setValue(CIVector(x: 0, y: 0, z: slope, w: 0), forKey: "inputBVector")
-        filter.setValue(CIVector(x: 0, y: 0, z: 0, w: 1), forKey: "inputAVector")
-        filter.setValue(CIVector(x: bias, y: bias, z: bias, w: 0), forKey: "inputBiasVector")
-        
-        guard let highlights = filter.outputImage?.clampedToExtent() else { return }
-        let blurSigma = 8.0 + Double(mistFraction * 18.0)
-        let blurred = highlights.applyingGaussianBlur(sigma: blurSigma).cropped(to: downscaled.extent)
-        
-        if let cgImg = self.ciContext.createCGImage(blurred, from: downscaled.extent) {
-            let uiImg = UIImage(cgImage: cgImg)
-            DispatchQueue.main.async {
-                self.viewfinderBloomImage = uiImg
-            }
-        }
     }
     
     /// 黑柔濾鏡 (Black Pro-Mist Diffusion) 影像處理：
-    /// 提取高光區域 (Luminance > 0.65) 進行雙尺度高斯擴散 (Gaussian Bloom)，
-    /// 絕不拉高暗部與中間調黑位，保持 100% 原始對比度與純黑，呈現好萊塢電影級柔焦光暈
+    /// 使用 Apple 官方硬體加速 CIBloom 濾鏡，對高光區域進行溫潤自然的漫射光暈，
+    /// 絕不產生色彩斷層或黑畫面，暗部對比度 100% 紮實保留
     func applyBlackMistFilter(to inputImage: UIImage, intensity: Int) -> UIImage {
         guard intensity > 0, let ciInput = CIImage(image: inputImage) else { return inputImage }
-        let mistFraction = CGFloat(intensity) / 100.0
-        let maxDim = max(ciInput.extent.width, ciInput.extent.height)
+        let mistFraction = Float(intensity) / 100.0
+        let maxDim = Float(max(ciInput.extent.width, ciInput.extent.height))
         
-        // 1. 嚴格高光提取：使用 CIColorMatrix 將亮度 <= 0.65 的暗部與中間調徹底歸零 (0.0)
-        guard let thresholdFilter = CIFilter(name: "CIColorMatrix") else { return inputImage }
-        thresholdFilter.setValue(ciInput, forKey: kCIInputImageKey)
-        let matrixSlope: CGFloat = 3.4
-        let matrixBias: CGFloat = -0.65 * matrixSlope
-        thresholdFilter.setValue(CIVector(x: matrixSlope, y: 0, z: 0, w: 0), forKey: "inputRVector")
-        thresholdFilter.setValue(CIVector(x: 0, y: matrixSlope, z: 0, w: 0), forKey: "inputGVector")
-        thresholdFilter.setValue(CIVector(x: 0, y: 0, z: matrixSlope, w: 0), forKey: "inputBVector")
-        thresholdFilter.setValue(CIVector(x: 0, y: 0, z: 0, w: 1), forKey: "inputAVector")
-        thresholdFilter.setValue(CIVector(x: matrixBias, y: matrixBias, z: matrixBias, w: 0), forKey: "inputBiasVector")
+        let bloomRadius = maxDim * (0.012 + mistFraction * 0.022)
+        let bloomIntensity = mistFraction * 0.85
         
-        guard let highlights = thresholdFilter.outputImage?.clampedToExtent() else { return inputImage }
+        guard let bloomFilter = CIFilter(name: "CIBloom") else { return inputImage }
+        bloomFilter.setValue(ciInput, forKey: kCIInputImageKey)
+        bloomFilter.setValue(bloomRadius, forKey: "inputRadius")
+        bloomFilter.setValue(bloomIntensity, forKey: "inputIntensity")
         
-        // 2. 雙尺度電影級光暈 (Dual-scale Bloom)：
-        //    - 核心光暈 (Tight Halo)：讓點光源與高光輪廓緊密暈染
-        //    - 外圍氛圍光 (Wide Atmospheric Aura)：營造柔和的空氣散射感
-        let sigmaCore = maxDim * (0.008 + mistFraction * 0.018)  // 例如 4000px 圖片對應 32~104px
-        let sigmaWide = maxDim * (0.024 + mistFraction * 0.045)  // 例如 4000px 圖片對應 96~276px
-        
-        let blurCore = highlights.applyingGaussianBlur(sigma: Double(sigmaCore)).cropped(to: ciInput.extent)
-        let blurWide = highlights.applyingGaussianBlur(sigma: Double(sigmaWide)).cropped(to: ciInput.extent)
-        
-        // 3. 混合雙尺度光暈
-        guard let blendDualFilter = CIFilter(name: "CIAdditionCompositing") else { return inputImage }
-        blendDualFilter.setValue(blurCore, forKey: kCIInputImageKey)
-        blendDualFilter.setValue(blurWide, forKey: kCIInputBackgroundImageKey)
-        guard let combinedBloom = blendDualFilter.outputImage else { return inputImage }
-        
-        // 4. 強度調配：將混合後的光暈依照 mistFraction 進行強度縮放，微帶暖光質感
-        let bloomGain = mistFraction * 1.35
-        let scaledBloom = combinedBloom.applyingFilter("CIColorMatrix", parameters: [
-            "inputRVector": CIVector(x: bloomGain * 1.05, y: 0, z: 0, w: 0),
-            "inputGVector": CIVector(x: 0, y: bloomGain * 1.0, z: 0, w: 0),
-            "inputBVector": CIVector(x: 0, y: 0, z: bloomGain * 0.95, w: 0),
-            "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1),
-            "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 0)
-        ])
-        
-        // 5. 加法混合回原圖：暗部為 0，Base + 0 = 原圖暗部，對比度完美保留！
-        guard let finalAdditionFilter = CIFilter(name: "CIAdditionCompositing") else { return inputImage }
-        finalAdditionFilter.setValue(scaledBloom, forKey: kCIInputImageKey)
-        finalAdditionFilter.setValue(ciInput, forKey: kCIInputBackgroundImageKey)
-        
-        guard let finalOutput = finalAdditionFilter.outputImage,
-              let cgImage = self.ciContext.createCGImage(finalOutput, from: ciInput.extent) else {
+        guard let output = bloomFilter.outputImage,
+              let cgImage = self.ciContext.createCGImage(output, from: ciInput.extent) else {
             return inputImage
         }
         
@@ -2368,38 +2286,18 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
         
         let now = CACurrentMediaTime()
         
-        // 1. 動態相對白平衡連續追蹤 (約每 0.4 秒檢測一次)
-        if now - self.lastSceneWBCheckTime >= 0.4 {
+        // 自動白平衡下定期更新 baseSceneKelvin 與 HUD 顯示
+        if self.isAutoWhiteBalance && (now - self.lastSceneWBCheckTime >= 0.5) {
             self.lastSceneWBCheckTime = now
-            if let device = self.currentDevice {
-                if self.isAutoWhiteBalance {
-                    let gains = device.deviceWhiteBalanceGains
-                    let currentValues = device.temperatureAndTintValues(for: gains)
-                    DispatchQueue.main.async {
-                        self.currentWhiteBalanceKelvin = Int(round(currentValues.temperature))
-                        self.currentWhiteBalanceTint = Int(round(currentValues.tint))
-                    }
-                } else {
-                    let grayGains = device.grayWorldDeviceWhiteBalanceGains
-                    let sceneValues = device.temperatureAndTintValues(for: grayGains)
-                    if abs(sceneValues.temperature - self.lastAppliedSceneKelvin) > 80.0 {
-                        self.applyWhiteBalanceOnSessionQueue(forceAuto: false)
-                    }
+            if let device = self.currentDevice, device.whiteBalanceMode == .continuousAutoWhiteBalance {
+                let gains = device.deviceWhiteBalanceGains
+                let currentValues = device.temperatureAndTintValues(for: gains)
+                self.baseSceneKelvin = currentValues.temperature
+                self.baseSceneTint = currentValues.tint
+                DispatchQueue.main.async {
+                    self.currentWhiteBalanceKelvin = Int(round(currentValues.temperature))
+                    self.currentWhiteBalanceTint = Int(round(currentValues.tint))
                 }
-            }
-        }
-        
-        // 2. 觀景窗黑柔即時高光光暈貼圖生成 (約 15fps，0.066s 一次)
-        if self.blackMistIntensity > 0 {
-            if now - self.lastBloomPreviewTime >= 0.066 {
-                self.lastBloomPreviewTime = now
-                if let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
-                    self.generateViewfinderBloom(from: pixelBuffer)
-                }
-            }
-        } else if self.viewfinderBloomImage != nil {
-            DispatchQueue.main.async {
-                self.viewfinderBloomImage = nil
             }
         }
         

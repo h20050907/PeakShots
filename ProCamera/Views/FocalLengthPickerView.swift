@@ -166,6 +166,7 @@ struct ExposureHistogramView: View {
     let bins: [Float]
     let isShadowClipped: Bool
     let isHighlightClipped: Bool
+    var customWidth: CGFloat = 100
     
     var body: some View {
         VStack(spacing: 3) {
@@ -182,7 +183,7 @@ struct ExposureHistogramView: View {
                     .fill(isHighlightClipped ? Color.red : Color.white.opacity(0.2))
                     .frame(width: 5, height: 5)
             }
-            .frame(width: 86)
+            .frame(width: customWidth)
             
             ZStack {
                 RoundedRectangle(cornerRadius: 7)
@@ -246,7 +247,7 @@ struct ExposureHistogramView: View {
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 7))
             }
-            .frame(width: 86, height: 40)
+            .frame(width: customWidth, height: 42)
         }
     }
 }

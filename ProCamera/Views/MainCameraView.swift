@@ -19,9 +19,9 @@ struct MainCameraView: View {
     @State private var evIndex = 9 // 預設 0.0 EV
     
     // 風格模式 (Style Mode) 刻度陣列
-    // 色溫與色調真實相對檔位 (-1000K ... ±0 ... +1000K)
+    // 色溫與色調真實相對檔位 (-1000 ... ±0 ... +1000)
     private let relativeTempItems: [String] = CameraManager.relativeTempSteps.map {
-        $0 == 0 ? "±0" : ($0 > 0 ? "+\($0)K" : "\($0)K")
+        $0 == 0 ? "±0" : ($0 > 0 ? "+\($0)" : "\($0)")
     }
     private let relativeTintItems: [String] = CameraManager.relativeTintSteps.map {
         $0 == 0 ? "±0" : ($0 > 0 ? "+\($0)" : "\($0)")
@@ -50,13 +50,13 @@ struct MainCameraView: View {
                     // 0. 左側避開動態島挖孔安全間距
                     // =====================================================
                     Color.clear
-                        .frame(width: 44, height: fullHeight)
+                        .frame(width: 36, height: fullHeight)
                     
                     // =====================================================
-                    // 1. 左側核心控制欄 (由上至下)：
-                    //    時間與電量(一上一下) -> 直方圖 -> 快門滾輪 -> HEIF/RAW & AF-C/AF-S -> LENS LOCK -> 設定(左) & 九宮格(右)
+                    // 1. 左側核心控制欄 (全面放大強化觸控與辨識度，寬度由 86pt 升級至 102pt)：
+                    //    時間與電量 -> 直方圖 -> 快門滾輪/WB雙滾輪 -> 快速模式按鈕列
                     // =====================================================
-                    VStack(spacing: 4.5) {
+                    VStack(spacing: 5) {
                         Spacer(minLength: 4)
                         
                         // (1) 時間與電量顯示 (一上一下垂直排列，位於直方圖正上方)
@@ -67,28 +67,30 @@ struct MainCameraView: View {
                             ExposureHistogramView(
                                 bins: camera.histogramBins,
                                 isShadowClipped: camera.isShadowClipped,
-                                isHighlightClipped: camera.isHighlightClipped
+                                isHighlightClipped: camera.isHighlightClipped,
+                                customWidth: 102
                             )
                         }
                         
                         // (3) 左側滾輪區：
                         // 標準模式下為快門速度滾輪 (SHUTTER)；
-                        // 風格模式下左右分裂為「色溫 (TEMP)」與「色調 (TINT)」雙滾輪，頂部整合為單一 AWB 回復按鈕
+                        // 風格模式下左右分裂為「色溫 (TEMP)」與「色調 (TINT)」雙滾輪，頂部整合為單一 WB 按鈕
                         if !camera.isStyleMode {
                             DialWheelView(
                                 title: "SHUTTER",
                                 items: CameraManager.shutterSpeeds.map { $0.title },
                                 selectedIndex: $shutterIndex,
                                 defaultIndex: 0,
-                                wheelHeight: camera.showHistogram ? 130.0 : 170.0,
+                                wheelHeight: camera.showHistogram ? 134.0 : 174.0,
+                                customWidth: 102,
                                 onSelectionChanged: { newIdx in
                                     camera.selectedShutterIndex = newIdx
                                 }
                             )
                             .transition(.asymmetric(insertion: .scale(scale: 0.92).combined(with: .opacity), removal: .scale(scale: 0.92).combined(with: .opacity)))
                         } else {
-                            VStack(spacing: 5) {
-                                // 頂部整合的 AWB 快速復位按鈕 (整合成一個 AWB，回復按鈕共用，點擊區域完整)
+                            VStack(spacing: 4) {
+                                // 頂部整合的 WB 快速復位按鈕 (與 EV/SHUTTER 同等簡潔純文字設計，無膠囊底色)
                                 Button(action: {
                                     if !camera.isAutoWhiteBalance {
                                         HapticService.shared.opticalDetent()
@@ -97,25 +99,18 @@ struct MainCameraView: View {
                                         }
                                     }
                                 }) {
-                                    HStack(spacing: 4) {
-                                        Text("AWB")
-                                            .font(.system(size: 10.5, weight: .heavy, design: .monospaced))
-                                            .foregroundColor(camera.isAutoWhiteBalance ? Color.white.opacity(0.85) : .white)
+                                    HStack(spacing: 3) {
+                                        Text("WB")
+                                            .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                                            .foregroundColor(.white)
+                                            .tracking(1.0)
                                         if !camera.isAutoWhiteBalance {
                                             Image(systemName: "arrow.counterclockwise")
-                                                .font(.system(size: 8, weight: .bold))
-                                                .foregroundColor(.white)
+                                                .font(.system(size: 8.5, weight: .bold))
+                                                .foregroundColor(.white.opacity(0.85))
                                         }
                                     }
-                                    .frame(width: 86, height: 28)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 6)
-                                            .fill(camera.isAutoWhiteBalance ? Color(white: 0.14) : Color.white.opacity(0.25))
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 6)
-                                            .stroke(camera.isAutoWhiteBalance ? Color.white.opacity(0.18) : Color.white.opacity(0.55), lineWidth: 0.8)
-                                    )
+                                    .frame(width: 102, height: 24)
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
@@ -126,13 +121,13 @@ struct MainCameraView: View {
                                         title: "",
                                         items: relativeTempItems,
                                         selectedIndex: $camera.relativeTempIndex,
-                                        defaultIndex: 8,
-                                        wheelHeight: camera.showHistogram ? 126.0 : 166.0,
-                                        customWidth: 41.5,
+                                        defaultIndex: 5,
+                                        wheelHeight: camera.showHistogram ? 130.0 : 170.0,
+                                        customWidth: 49.5,
                                         showTitle: false,
                                         accentColor: .white,
-                                        topGlowColor: Color(red: 0.22, green: 0.65, blue: 1.0),
-                                        bottomGlowColor: Color(red: 1.0, green: 0.60, blue: 0.05),
+                                        topGlowColor: Color(red: 0.20, green: 0.65, blue: 1.0),
+                                        bottomGlowColor: Color(red: 1.0, green: 0.58, blue: 0.05),
                                         onSelectionChanged: { newIdx in
                                             let offset = CameraManager.relativeTempSteps[newIdx]
                                             camera.setRelativeTemperatureOffset(offset: offset, index: newIdx)
@@ -144,12 +139,12 @@ struct MainCameraView: View {
                                         title: "",
                                         items: relativeTintItems,
                                         selectedIndex: $camera.relativeTintIndex,
-                                        defaultIndex: 7,
-                                        wheelHeight: camera.showHistogram ? 126.0 : 166.0,
-                                        customWidth: 41.5,
+                                        defaultIndex: 4,
+                                        wheelHeight: camera.showHistogram ? 130.0 : 170.0,
+                                        customWidth: 49.5,
                                         showTitle: false,
                                         accentColor: .white,
-                                        topGlowColor: Color(red: 0.12, green: 0.90, blue: 0.45),
+                                        topGlowColor: Color(red: 0.10, green: 0.90, blue: 0.45),
                                         bottomGlowColor: Color(red: 1.0, green: 0.18, blue: 0.48),
                                         onSelectionChanged: { newIdx in
                                             let offset = CameraManager.relativeTintSteps[newIdx]
@@ -158,34 +153,33 @@ struct MainCameraView: View {
                                     )
                                 }
                             }
-                            .frame(width: 86)
+                            .frame(width: 102)
                             .transition(.asymmetric(insertion: .scale(scale: 0.92).combined(with: .opacity), removal: .scale(scale: 0.92).combined(with: .opacity)))
                         }
                         
-                        // (4) 外層快速模式列 1：HEIF / ProRAW + 畫質模式 (STD / HI-RES)
-                        HStack(spacing: 4) {
+                        // (4) 外層快速模式列 1：HEIF / ProRAW + 畫質模式 (STD / HI-RES) (放大按鈕)
+                        HStack(spacing: 5) {
                             // HEIF / ProRAW 切換按鈕
                             Button(action: {
                                 HapticService.shared.buttonTap()
                                 camera.isProRAWMode.toggle()
                             }) {
                                 Text(camera.isProRAWMode ? "RAW" : "HEIF")
-                                    .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                                    .font(.system(size: 11, weight: .heavy, design: .monospaced))
                                     .foregroundColor(camera.isProRAWMode ? .black : .amberGold)
-                                    .frame(width: 41, height: 24)
+                                    .frame(width: 48.5, height: 28)
                                     .background(
-                                        RoundedRectangle(cornerRadius: 6)
+                                        RoundedRectangle(cornerRadius: 7)
                                             .fill(camera.isProRAWMode ? Color.amberGold : Color(white: 0.13))
                                     )
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: 6)
-                                            .stroke(Color.amberGold, lineWidth: camera.isProRAWMode ? 1.1 : 0.85)
+                                        RoundedRectangle(cornerRadius: 7)
+                                            .stroke(Color.amberGold, lineWidth: camera.isProRAWMode ? 1.2 : 0.9)
                                     )
                             }
                             .buttonStyle(.plain)
                             
                             // 畫質切換按鈕：STD (一般) ↔ HI-RES (超高畫素)
-                            // 當處於 RAW 模式時強制鎖定為 HI-RES，按鈕同步顯示 HI-RES
                             Button(action: {
                                 if camera.isProRAWMode {
                                     HapticService.shared.warning()
@@ -196,41 +190,41 @@ struct MainCameraView: View {
                             }) {
                                 let isHiRes = (camera.photoQualityMode == .ultra48MP) || camera.isProRAWMode
                                 Text(isHiRes ? "HI-RES" : "STD")
-                                    .font(.system(size: 9.0, weight: .heavy, design: .monospaced))
+                                    .font(.system(size: 10.5, weight: .heavy, design: .monospaced))
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.8)
                                     .foregroundColor(isHiRes ? .black : .amberGold)
-                                    .frame(width: 41, height: 24)
+                                    .frame(width: 48.5, height: 28)
                                     .background(
-                                        RoundedRectangle(cornerRadius: 6)
+                                        RoundedRectangle(cornerRadius: 7)
                                             .fill(isHiRes ? Color.amberGold : Color(white: 0.13))
                                     )
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: 6)
-                                            .stroke(Color.amberGold, lineWidth: isHiRes ? 1.1 : 0.85)
+                                        RoundedRectangle(cornerRadius: 7)
+                                            .stroke(Color.amberGold, lineWidth: isHiRes ? 1.2 : 0.9)
                                     )
                             }
                             .buttonStyle(.plain)
                         }
                         
-                        // (5) 外層快速模式列 2：AF-C / AF-S 對焦切換 (左) + 九宮格按鈕 (右)
-                        HStack(spacing: 4) {
+                        // (5) 外層快速模式列 2：AF-C / AF-S 對焦切換 (左) + 九宮格按鈕 (右) (放大按鈕)
+                        HStack(spacing: 5) {
                             // 左：AF-C / AF-S 連續與單次對焦切換按鈕 (AF-C 為實心黃底黑字)
                             Button(action: {
                                 HapticService.shared.buttonTap()
                                 camera.isContinuousAF.toggle()
                             }) {
                                 Text(camera.isContinuousAF ? "AF-C" : "AF-S")
-                                    .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                                    .font(.system(size: 11, weight: .heavy, design: .monospaced))
                                     .foregroundColor(camera.isContinuousAF ? .black : .amberGold)
-                                    .frame(width: 41, height: 24)
+                                    .frame(width: 48.5, height: 28)
                                     .background(
-                                        RoundedRectangle(cornerRadius: 6)
+                                        RoundedRectangle(cornerRadius: 7)
                                             .fill(camera.isContinuousAF ? Color.amberGold : Color(white: 0.13))
                                     )
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: 6)
-                                            .stroke(Color.amberGold, lineWidth: 1.0)
+                                        RoundedRectangle(cornerRadius: 7)
+                                            .stroke(Color.amberGold, lineWidth: 1.1)
                                     )
                             }
                             .buttonStyle(.plain)
@@ -243,17 +237,17 @@ struct MainCameraView: View {
                                 }
                             }) {
                                 Image(systemName: showGrid ? "squareshape.split.3x3" : "squareshape")
-                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .font(.system(size: 13, weight: .semibold))
                                     .foregroundColor(showGrid ? .amberGold : .white.opacity(0.55))
-                                    .frame(width: 41, height: 24)
+                                    .frame(width: 48.5, height: 28)
                                     .background(
-                                        RoundedRectangle(cornerRadius: 6)
+                                        RoundedRectangle(cornerRadius: 7)
                                             .fill(showGrid ? Color.amberGold.opacity(0.14) : Color(white: 0.13))
                                     )
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: 6)
+                                        RoundedRectangle(cornerRadius: 7)
                                             .stroke(showGrid ? Color.amberGold : Color.white.opacity(0.18),
-                                                    lineWidth: showGrid ? 1.1 : 0.8)
+                                                    lineWidth: showGrid ? 1.2 : 0.9)
                                     )
                             }
                             .buttonStyle(.plain)
@@ -261,6 +255,7 @@ struct MainCameraView: View {
                         
                         Spacer(minLength: 4)
                     }
+                    .frame(width: 102)
                     .frame(maxHeight: fullHeight)
                     
                     Spacer(minLength: 0)
@@ -314,6 +309,7 @@ struct MainCameraView: View {
                                     items: evValues.map { String(format: "%+.1f", $0) },
                                     selectedIndex: $evIndex,
                                     defaultIndex: 9,
+                                    customWidth: 102,
                                     onSelectionChanged: { newIdx in
                                         let bias = evValues[newIdx]
                                         camera.setExposureCompensation(ev: bias)
@@ -321,8 +317,8 @@ struct MainCameraView: View {
                                 )
                                 .transition(.asymmetric(insertion: .scale(scale: 0.92).combined(with: .opacity), removal: .scale(scale: 0.92).combined(with: .opacity)))
                             } else {
-                                VStack(spacing: 5) {
-                                    // 頂部 MIST 快速歸零按鈕 (寬度 86pt，高 28pt，大幅增加點擊命中區，保證 100% 易點)
+                                VStack(spacing: 4) {
+                                    // 頂部 MIST 快速歸零按鈕 (與 EV/SHUTTER 同等簡潔純文字設計，無膠囊底色)
                                     Button(action: {
                                         if camera.blackMistIndex != 0 {
                                             HapticService.shared.opticalDetent()
@@ -331,25 +327,18 @@ struct MainCameraView: View {
                                             }
                                         }
                                     }) {
-                                        HStack(spacing: 4) {
+                                        HStack(spacing: 3) {
                                             Text(camera.blackMistIndex == 0 ? "MIST" : "MIST \(camera.blackMistIntensity)%")
-                                                .font(.system(size: 10.5, weight: .heavy, design: .monospaced))
-                                                .foregroundColor(camera.blackMistIndex == 0 ? Color.white.opacity(0.85) : .white)
+                                                .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                                                .foregroundColor(.white)
+                                                .tracking(1.0)
                                             if camera.blackMistIndex != 0 {
                                                 Image(systemName: "arrow.counterclockwise")
-                                                    .font(.system(size: 8, weight: .bold))
-                                                    .foregroundColor(.white)
+                                                    .font(.system(size: 8.5, weight: .bold))
+                                                    .foregroundColor(.white.opacity(0.85))
                                             }
                                         }
-                                        .frame(width: 86, height: 28)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 6)
-                                                .fill(camera.blackMistIndex == 0 ? Color(white: 0.14) : Color.white.opacity(0.25))
-                                        )
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 6)
-                                                .stroke(camera.blackMistIndex == 0 ? Color.white.opacity(0.18) : Color.white.opacity(0.55), lineWidth: 0.8)
-                                        )
+                                        .frame(width: 102, height: 24)
                                         .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
@@ -360,6 +349,7 @@ struct MainCameraView: View {
                                         selectedIndex: $camera.blackMistIndex,
                                         defaultIndex: 0,
                                         wheelHeight: 174.0,
+                                        customWidth: 102,
                                         showTitle: false,
                                         accentColor: .white,
                                         glowIntensityForIndex: { idx in
@@ -370,7 +360,7 @@ struct MainCameraView: View {
                                         }
                                     )
                                 }
-                                .frame(width: 86)
+                                .frame(width: 102)
                                 .transition(.asymmetric(insertion: .scale(scale: 0.92).combined(with: .opacity), removal: .scale(scale: 0.92).combined(with: .opacity)))
                             }
                             Spacer(minLength: 0)
@@ -474,31 +464,31 @@ struct SystemStatusBarView: View {
         VStack(spacing: 2) {
             // 上排：時間顯示 (HH:mm)
             Text(status.timeString)
-                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                .font(.system(size: 12.0, weight: .bold, design: .monospaced))
                 .foregroundColor(.white.opacity(0.92))
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
             
             // 下排：電量圖示與百分比 (完整一排寬度，絕不換行)
-            HStack(spacing: 3.5) {
+            HStack(spacing: 4.0) {
                 Image(systemName: batteryIconName)
-                    .font(.system(size: 9.5, weight: .medium))
+                    .font(.system(size: 11.0, weight: .medium))
                     .foregroundColor(status.isCharging ? .green : (status.batteryLevel <= 20 ? .red : .white.opacity(0.80)))
                 Text("\(status.batteryLevel)%")
-                    .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 11.0, weight: .semibold, design: .monospaced))
                     .foregroundColor(.white.opacity(0.78))
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }
         }
-        .padding(.vertical, 3.5)
-        .frame(width: 86)
+        .padding(.vertical, 4.5)
+        .frame(width: 102)
         .background(
-            RoundedRectangle(cornerRadius: 7)
+            RoundedRectangle(cornerRadius: 8)
                 .fill(Color(white: 0.12))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 7)
+            RoundedRectangle(cornerRadius: 8)
                 .stroke(Color.white.opacity(0.15), lineWidth: 0.8)
         )
         .onAppear {

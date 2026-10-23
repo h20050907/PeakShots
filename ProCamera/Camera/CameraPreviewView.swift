@@ -5,11 +5,15 @@ import AVKit
 struct CameraPreviewView: UIViewRepresentable {
     @ObservedObject var camera: CameraManager
     
-    class VideoPreviewUIView: UIView {
+    class VideoPreviewUIView: UIView, UIGestureRecognizerDelegate {
         var onHardwareCapture: (() -> Void)?
         var onTapFocus: ((CGPoint, CGPoint) -> Void)?
         var onDoubleTap: (() -> Void)?
+        var isStyleMode: Bool = false
+        var onSwipeLeft: (() -> Void)?
+        var onSwipeRight: (() -> Void)?
         private var eventInteraction: AVCaptureEventInteraction?
+        private var panGesture: UIPanGestureRecognizer?
         
         override class var layerClass: AnyClass {
             return AVCaptureVideoPreviewLayer.self
@@ -49,8 +53,15 @@ struct CameraPreviewView: UIViewRepresentable {
             doubleTapGesture.numberOfTapsRequired = 2
             tapGesture.require(toFail: doubleTapGesture)
             
+            // 4. 在風格模式下左右滑動切換濾鏡
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+            pan.cancelsTouchesInView = false
+            pan.delegate = self
+            
             addGestureRecognizer(tapGesture)
             addGestureRecognizer(doubleTapGesture)
+            addGestureRecognizer(pan)
+            self.panGesture = pan
         }
         
         @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
@@ -61,6 +72,24 @@ struct CameraPreviewView: UIViewRepresentable {
         
         @objc private func handleDoubleTap(_ recognizer: UITapGestureRecognizer) {
             onDoubleTap?()
+        }
+        
+        @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
+            guard isStyleMode else { return }
+            let translation = recognizer.translation(in: self)
+            let threshold: CGFloat = 36.0
+            
+            if translation.x <= -threshold {
+                onSwipeLeft?()
+                recognizer.setTranslation(.zero, in: self)
+            } else if translation.x >= threshold {
+                onSwipeRight?()
+                recognizer.setTranslation(.zero, in: self)
+            }
+        }
+        
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            return true
         }
         
         // 黑柔濾鏡即時預覽層：顯示「原圖 + 高光光暈」的合成畫面 (不攔截觸控)
@@ -104,6 +133,16 @@ struct CameraPreviewView: UIViewRepresentable {
         view.videoPreviewLayer.session = camera.session
         view.videoPreviewLayer.videoGravity = .resizeAspect
         
+        view.isStyleMode = camera.isStyleMode
+        view.onSwipeLeft = { [weak camera] in
+            guard let camera = camera, camera.isStyleMode else { return }
+            camera.nextFilter()
+        }
+        view.onSwipeRight = { [weak camera] in
+            guard let camera = camera, camera.isStyleMode else { return }
+            camera.previousFilter()
+        }
+        
         view.onHardwareCapture = { [weak camera] in
             camera?.capturePhoto()
         }
@@ -132,6 +171,7 @@ struct CameraPreviewView: UIViewRepresentable {
     }
     
     func updateUIView(_ uiView: VideoPreviewUIView, context: Context) {
+        uiView.isStyleMode = camera.isStyleMode
         if uiView.videoPreviewLayer.session != camera.session {
             uiView.videoPreviewLayer.session = camera.session
             camera.bindPreviewLayer(uiView.videoPreviewLayer, containerView: uiView)

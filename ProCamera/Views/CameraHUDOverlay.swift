@@ -344,7 +344,56 @@ struct CameraHUDOverlay: View {
                 }
                 .allowsHitTesting(false)
                 
-                // 5. 快門釋放黑幕閃爍回饋
+                // 5. 右下角風格濾鏡 HUD (僅在非 standard 濾鏡啟用時顯示，點擊可直接重置關閉)
+                if camera.activeFilter != .standard {
+                    VStack {
+                        Spacer()
+                        HStack {
+                            Spacer()
+                            Button(action: {
+                                HapticService.shared.buttonTap()
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                                    camera.setFilter(.standard)
+                                }
+                            }) {
+                                HStack(spacing: 5) {
+                                    Circle()
+                                        .fill(camera.activeFilter.accentColor)
+                                        .frame(width: 6, height: 6)
+                                        .shadow(color: camera.activeFilter.accentColor.opacity(0.8), radius: 2)
+                                    
+                                    Text(camera.activeFilter.hudTitle)
+                                        .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                                        .foregroundColor(.white)
+                                        .tracking(0.8)
+                                    
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 7.5, weight: .bold))
+                                        .foregroundColor(.white.opacity(0.6))
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4.5)
+                                .background(
+                                    Capsule()
+                                        .fill(Color.black.opacity(0.68))
+                                )
+                                .overlay(
+                                    Capsule()
+                                        .stroke(Color.white.opacity(0.22), lineWidth: 0.8)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.trailing, 10)
+                            .padding(.bottom, 10)
+                            .transition(.asymmetric(
+                                insertion: .scale(scale: 0.85).combined(with: .opacity),
+                                removal: .scale(scale: 0.85).combined(with: .opacity)
+                            ))
+                        }
+                    }
+                }
+                
+                // 6. 快門釋放黑幕閃爍回饋
                 if camera.isCapturing {
                     Color.black.opacity(0.75)
                         .allowsHitTesting(false)

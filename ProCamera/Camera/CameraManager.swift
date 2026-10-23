@@ -195,15 +195,20 @@ enum CameraFilter: Int, CaseIterable, Identifiable {
             baseBrightness = -0.02
         }
         
-        // 對比度階梯：每階 6% (-5 ... 0 ... +5)
-        let contrastMultiplier = 1.0 + Double(contrastStep) * 0.06
+        // 對比度階梯：全部變成 1/2 (每階 3%，-5 ... 0 ... +5)
+        let contrastMultiplier = 1.0 + Double(contrastStep) * 0.03
         let finalContrast = max(0.5, min(1.8, baseContrast * contrastMultiplier))
         
-        // 飽和度階梯：每階 8% (-5 ... 0 ... +5，黑白模式鎖定為 0)
+        // 飽和度階梯：調到最低 (-5) 變純黑白 (saturation = 0.0)
         let finalSaturation: Double
-        if self == .mono {
+        if self == .mono || saturationStep <= -5 {
             finalSaturation = 0.0
+        } else if saturationStep < 0 {
+            // -4 ~ -1：從 0.2 ~ 0.8 平滑過渡至 0.0
+            let satRatio = Double(5 + saturationStep) / 5.0
+            finalSaturation = max(0.0, baseSaturation * satRatio)
         } else {
+            // 0 ~ +5：往上提升飽和度 (每階 +8%)
             let satMultiplier = 1.0 + Double(saturationStep) * 0.08
             finalSaturation = max(0.0, min(2.0, baseSaturation * satMultiplier))
         }
@@ -281,10 +286,6 @@ final class CameraManager: NSObject, ObservableObject {
             }
         }
     }
-    
-    // 5. 浮動微調提示 Toast (如「對比度 +2」、「飽和度 -1」、「經典黑白」)
-    @Published var toastMessage: String? = nil
-    private var toastTimer: Timer? = nil
     
     // 1. 白平衡 (White Balance)
     // 相對色溫檔位：每檔 300K，範圍 ±3000K (-3000 ... ±0 ... +3000)
@@ -2206,20 +2207,6 @@ final class CameraManager: NSObject, ObservableObject {
     
     // MARK: - 風格濾鏡切換控制 (在風格模式下左右滑動切換)
     
-    // MARK: - 畫面中央參數提示 Toast
-    func showToast(_ text: String) {
-        DispatchQueue.main.async { [weak self] in
-            guard let self = self else { return }
-            self.toastTimer?.invalidate()
-            self.toastMessage = text
-            self.toastTimer = Timer.scheduledTimer(withTimeInterval: 1.25, repeats: false) { [weak self] _ in
-                withAnimation(.easeOut(duration: 0.25)) {
-                    self?.toastMessage = nil
-                }
-            }
-        }
-    }
-    
     // MARK: - 風格濾鏡切換控制 (在風格模式下左右滑動切換)
     
     /// 往右切換到下一個濾鏡 (在風格模式下手指往左滑)
@@ -2249,7 +2236,6 @@ final class CameraManager: NSObject, ObservableObject {
             self.isProRAWMode = false
         }
         self.activeFilter = filter
-        showToast(filter.displayName)
     }
     
     func resetFilter() {
@@ -2262,28 +2248,24 @@ final class CameraManager: NSObject, ObservableObject {
         guard activeContrastStep < 5 else { return }
         activeContrastStep += 1
         HapticService.shared.opticalDetent()
-        showToast("對比度 \(activeContrastStep > 0 ? "+" : "")\(activeContrastStep)")
     }
     
     func decreaseContrast() {
         guard activeContrastStep > -5 else { return }
         activeContrastStep -= 1
         HapticService.shared.opticalDetent()
-        showToast("對比度 \(activeContrastStep > 0 ? "+" : "")\(activeContrastStep)")
     }
     
     func increaseSaturation() {
         guard activeSaturationStep < 5 else { return }
         activeSaturationStep += 1
         HapticService.shared.opticalDetent()
-        showToast("飽和度 \(activeSaturationStep > 0 ? "+" : "")\(activeSaturationStep)")
     }
     
     func decreaseSaturation() {
         guard activeSaturationStep > -5 else { return }
         activeSaturationStep -= 1
         HapticService.shared.opticalDetent()
-        showToast("飽和度 \(activeSaturationStep > 0 ? "+" : "")\(activeSaturationStep)")
     }
     
     /// 重設對比度與飽和度為 0 (共用回復按鈕)
@@ -2292,7 +2274,6 @@ final class CameraManager: NSObject, ObservableObject {
         activeContrastStep = 0
         activeSaturationStep = 0
         HapticService.shared.buttonTap()
-        showToast("對比/飽和 已歸零")
     }
     
     func setRelativeTemperatureOffset(offset: Int, index: Int) {
@@ -2583,15 +2564,14 @@ final class CameraManager: NSObject, ObservableObject {
     }
     
     /// 黑柔濾鏡 (Black Pro-Mist) 高光漫射光暈生成：
-    /// 1. 嚴格高光提取 (Soft-knee Threshold 0.74 ~ 0.67)：僅高光光源與高反射邊緣漫射，中間調與暗部絕對不參與。
-    /// 2. 雙層高斯模糊 (核心光暈 + 氛圍漫射)。
-    /// 3. 暗部沉底保護 (Black Floor Protection)：完全切除小於 0.025 的微弱模糊殘留，確保純黑處為 0.0，杜絕暗部發灰發霧。
+    /// 高光提取 (Soft-knee Threshold) -> 雙層高斯模糊 (核心 + 寬域) -> 依強度加權相加。
+    /// 回傳的是「純光暈層」(暗部為 0)，以 Screen 疊加回原圖，暗部與中間調完全不受影響。
     private func makeMistGlow(from input: CIImage, fraction f: CGFloat) -> CIImage? {
         let extent = input.extent
         let maxDim = max(extent.width, extent.height)
         
-        // 1. 高光提取：只有高光部分參與漫射 (Threshold 隨強度微調 0.74 -> 0.67)
-        let t: CGFloat = 0.74 - 0.10 * f
+        // 1. 高光提取：threshold 隨強度下降 (0.58 -> 0.42)，越強越多中高調區域參與漫射
+        let t: CGFloat = 0.58 - 0.16 * f
         let k: CGFloat = 1.0 / (1.0 - t)
         let b: CGFloat = -t * k
         let extract = input.applyingFilter("CIColorMatrix", parameters: [
@@ -2603,45 +2583,27 @@ final class CameraManager: NSObject, ObservableObject {
         ]).applyingFilter("CIColorClamp", parameters: [
             "inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 0),
             "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1)
-        ]).cropped(to: extent)
+        ]).clampedToExtent()
         
-        // 2. 雙層高斯模糊 (核心光暈 + 寬域漫射)
-        let coreSigma = Double(maxDim * (0.008 + 0.010 * f))
-        let wideSigma = Double(maxDim * (0.022 + 0.026 * f))
+        // 2. 雙層高斯模糊
+        let coreSigma = Double(maxDim * (0.006 + 0.008 * f))
+        let wideSigma = Double(maxDim * (0.020 + 0.030 * f))
         let core = extract.applyingGaussianBlur(sigma: coreSigma).cropped(to: extent)
         let wide = extract.applyingGaussianBlur(sigma: wideSigma).cropped(to: extent)
         
+        // 3. 依強度加權 (100% 時光暈非常明顯)
         func scaled(_ img: CIImage, _ g: CGFloat) -> CIImage {
             return img.applyingFilter("CIColorMatrix", parameters: [
                 "inputRVector": CIVector(x: g, y: 0, z: 0, w: 0),
                 "inputGVector": CIVector(x: 0, y: g, z: 0, w: 0),
                 "inputBVector": CIVector(x: 0, y: 0, z: g, w: 0),
                 "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1)
-            ]).cropped(to: extent)
+            ])
         }
-        
-        let coreScaled = scaled(core, 0.85 * f)
-        let wideScaled = scaled(wide, 1.20 * f)
-        let combinedGlow = coreScaled.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: wideScaled])
+        let coreScaled = scaled(core, 1.10 * f)
+        let wideScaled = scaled(wide, 1.90 * f)
+        return coreScaled.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: wideScaled])
             .cropped(to: extent)
-        
-        // 3. 黑柔核心：暗部沉底保護 (Black Floor Protection)
-        // 高斯模糊外緣會有微弱殘留 (0.005 ~ 0.03)，正是造成暗部發灰的主因。
-        // 將微弱尾巴平滑切除，保證暗部純黑點為 0，高光依然柔美燦爛。
-        let thresholdCut: CGFloat = 0.025
-        let slope: CGFloat = 1.0 / (1.0 - thresholdCut)
-        let cleanGlow = combinedGlow.applyingFilter("CIColorMatrix", parameters: [
-            "inputRVector": CIVector(x: slope, y: 0, z: 0, w: 0),
-            "inputGVector": CIVector(x: 0, y: slope, z: 0, w: 0),
-            "inputBVector": CIVector(x: 0, y: 0, z: slope, w: 0),
-            "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1),
-            "inputBiasVector": CIVector(x: -thresholdCut * slope, y: -thresholdCut * slope, z: -thresholdCut * slope, w: 0)
-        ]).applyingFilter("CIColorClamp", parameters: [
-            "inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 0),
-            "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1)
-        ]).cropped(to: extent)
-        
-        return cleanGlow
     }
     
     /// 黑柔濾鏡 (照片)：光暈在縮小尺寸計算後放大，再以 Screen 疊加回完整解析度原圖
@@ -2652,14 +2614,15 @@ final class CameraManager: NSObject, ObservableObject {
         
         let workWidth: CGFloat = 1400.0
         let s = min(1.0, workWidth / max(extent.width, extent.height))
-        let small = ciInput.transformed(by: CGAffineTransform(scaleX: s, y: s)).cropped(to: CGRect(x: 0, y: 0, width: extent.width * s, height: extent.height * s))
+        let small = ciInput.transformed(by: CGAffineTransform(scaleX: s, y: s))
         guard let glowSmall = makeMistGlow(from: small, fraction: f) else { return inputImage }
         let glowFull = glowSmall
             .transformed(by: CGAffineTransform(scaleX: 1.0 / s, y: 1.0 / s))
+            .clampedToExtent()
             .cropped(to: extent)
         
         guard let output = glowFull.applyingFilter("CIScreenBlendMode", parameters: [kCIInputBackgroundImageKey: ciInput]) as CIImage?,
-              let cgImage = self.ciContext.createCGImage(output.cropped(to: extent), from: extent) else {
+              let cgImage = self.ciContext.createCGImage(output, from: extent) else {
             return inputImage
         }
         return UIImage(cgImage: cgImage, scale: inputImage.scale, orientation: inputImage.imageOrientation)
@@ -2670,21 +2633,24 @@ final class CameraManager: NSObject, ObservableObject {
         let rawCI = CIImage(cvPixelBuffer: pixelBuffer)
         let rawExtent = rawCI.extent
         let s = min(1.0, 1280.0 / max(rawExtent.width, rawExtent.height))
-        let base = rawCI.transformed(by: CGAffineTransform(scaleX: s, y: s)).cropped(to: CGRect(x: 0, y: 0, width: rawExtent.width * s, height: rawExtent.height * s))
+        let base = rawCI.transformed(by: CGAffineTransform(scaleX: s, y: s))
         let baseExt = base.extent
         
         // 1. 光學黑柔漫射階段 (優先作用於原始光學訊號)
         var opticalCI = base
         if f > 0 {
             let gs: CGFloat = 0.25
-            let tiny = base.transformed(by: CGAffineTransform(scaleX: gs, y: gs)).cropped(to: CGRect(x: 0, y: 0, width: baseExt.width * gs, height: baseExt.height * gs))
-            if let glowTiny = makeMistGlow(from: tiny, fraction: f) {
-                let glow = glowTiny
-                    .transformed(by: CGAffineTransform(scaleX: 1.0 / gs, y: 1.0 / gs))
-                    .cropped(to: baseExt)
-                if let misted = glow.applyingFilter("CIScreenBlendMode", parameters: [kCIInputBackgroundImageKey: base]) as CIImage? {
-                    opticalCI = misted.cropped(to: baseExt)
-                }
+            let tiny = base.transformed(by: CGAffineTransform(scaleX: gs, y: gs))
+            guard let glowTiny = makeMistGlow(from: tiny, fraction: f) else {
+                let out = filter.apply(to: base, contrastStep: activeContrastStep, saturationStep: activeSaturationStep).cropped(to: baseExt)
+                return ciContext.createCGImage(out, from: baseExt)
+            }
+            let glow = glowTiny
+                .transformed(by: CGAffineTransform(scaleX: 1.0 / gs, y: 1.0 / gs))
+                .clampedToExtent()
+                .cropped(to: baseExt)
+            if let misted = glow.applyingFilter("CIScreenBlendMode", parameters: [kCIInputBackgroundImageKey: base]) as CIImage? {
+                opticalCI = misted
             }
         }
         
@@ -3268,13 +3234,14 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
             let mistFraction = CGFloat(intensity) / 100.0 * CameraManager.mistMaxStrength
             let workWidth: CGFloat = 1400.0
             let s = min(1.0, workWidth / max(extent.width, extent.height))
-            let small = ciImage.transformed(by: CGAffineTransform(scaleX: s, y: s)).cropped(to: CGRect(x: 0, y: 0, width: extent.width * s, height: extent.height * s))
+            let small = ciImage.transformed(by: CGAffineTransform(scaleX: s, y: s))
             if let glowSmall = self.makeMistGlow(from: small, fraction: mistFraction) {
                 let glowFull = glowSmall
                     .transformed(by: CGAffineTransform(scaleX: 1.0 / s, y: 1.0 / s))
+                    .clampedToExtent()
                     .cropped(to: extent)
                 if let misted = glowFull.applyingFilter("CIScreenBlendMode", parameters: [kCIInputBackgroundImageKey: ciImage]) as CIImage? {
-                    ciImage = misted.cropped(to: extent)
+                    ciImage = misted
                 }
             }
         }

@@ -344,28 +344,7 @@ struct CameraHUDOverlay: View {
                 }
                 .allowsHitTesting(false)
                 
-                // 5. 畫面中央微調提示 Toast (如「對比度 +2」、「飽和度 -1」、「經典黑白」)
-                if let toast = camera.toastMessage {
-                    VStack {
-                        Spacer().frame(height: 18)
-                        Text(toast)
-                            .font(.system(size: 13.5, weight: .bold, design: .monospaced))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7.5)
-                            .background(Capsule().fill(Color.black.opacity(0.72)))
-                            .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 0.8))
-                            .transition(.asymmetric(
-                                insertion: .scale(scale: 0.9).combined(with: .opacity),
-                                removal: .scale(scale: 0.9).combined(with: .opacity)
-                            ))
-                        Spacer()
-                    }
-                    .allowsHitTesting(false)
-                    .animation(.spring(response: 0.28, dampingFraction: 0.82), value: camera.toastMessage)
-                }
-                
-                // 6. 右下角風格微調與濾鏡 HUD (開啟 RAW 時全部關閉)
+                // 5. 右下角風格微調與濾鏡 HUD (開啟 RAW 時全部關閉，無邊框，背景與左上 HUD 一致為 0.55)
                 let hasToneAdjustments = (camera.activeContrastStep != 0 || camera.activeSaturationStep != 0)
                 let hasFilter = (camera.activeFilter != .standard)
                 
@@ -375,7 +354,7 @@ struct CameraHUDOverlay: View {
                         HStack(spacing: 8) {
                             Spacer()
                             
-                            // 6.1 對比與飽和共用回復按鈕 (點擊重設對比與飽和為 0)
+                            // 5.1 對比與飽和共用回復按鈕 (點擊重設對比與飽和為 0)
                             if hasToneAdjustments {
                                 Button(action: {
                                     camera.resetToneAdjustments()
@@ -395,8 +374,7 @@ struct CameraHUDOverlay: View {
                                     }
                                     .padding(.horizontal, 11)
                                     .padding(.vertical, 7)
-                                    .background(Capsule().fill(Color.black.opacity(0.70)))
-                                    .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 0.8))
+                                    .background(Capsule().fill(Color.black.opacity(0.55)))
                                 }
                                 .buttonStyle(.plain)
                                 .transition(.asymmetric(
@@ -405,7 +383,7 @@ struct CameraHUDOverlay: View {
                                 ))
                             }
                             
-                            // 6.2 濾鏡 HUD 按鈕 (稍微做大一點，點擊重設回標準原色)
+                            // 5.2 濾鏡 HUD 按鈕 (稍微做大一點，點擊重設回標準原色)
                             if hasFilter {
                                 Button(action: {
                                     HapticService.shared.buttonTap()
@@ -430,8 +408,7 @@ struct CameraHUDOverlay: View {
                                     }
                                     .padding(.horizontal, 13)
                                     .padding(.vertical, 7.5)
-                                    .background(Capsule().fill(Color.black.opacity(0.72)))
-                                    .overlay(Capsule().stroke(Color.white.opacity(0.28), lineWidth: 0.9))
+                                    .background(Capsule().fill(Color.black.opacity(0.55)))
                                 }
                                 .buttonStyle(.plain)
                                 .transition(.asymmetric(

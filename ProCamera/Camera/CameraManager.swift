@@ -67,6 +67,7 @@ final class CameraManager: NSObject, ObservableObject {
     @Published var currentFocalMM: Int = 24
     @Published var selectedPresetMM: Int = 24 // 目前選取的預設焦段 (13, 24, 26, 28, 35, 48, 100, 200)，點擊立即穩定高亮，絕不隨變焦過渡過程閃爍
     @Published var isFocalCountingDown: Bool = false // 數字滾動方向控制 (true: 數值變小向下滾動, false: 數值變大向上滾動)
+    @Published var focalStepAnimationDuration: Double = 0.22 // 字符輪軸每步動畫時間
     @Published var pendingFocalMM: Int? = nil // 變焦滑行中的目標焦段
     @Published var activePhysicalLens: PhysicalLensType = .wide // 目前實際調用中的實體鏡頭 (13 UW / 24 W / 100 T)
     @Published var currentISO: Float = 100
@@ -1053,8 +1054,8 @@ final class CameraManager: NSObject, ObservableObject {
                     self.isMacroMode = false
                 }
                 if oldMM != targetMM {
-                    self.isFocalCountingDown = (targetMM < oldMM)
-                    self.currentFocalMM = targetMM
+                    self.pendingFocalMM = targetMM
+                    self.animateSteppedFocalLength(from: oldMM, to: targetMM)
                 }
             }
             // 指令合併：快速滑動相機控制鍵時只執行最後停下的焦段
@@ -1286,18 +1287,127 @@ final class CameraManager: NSObject, ObservableObject {
         }
     }
     
+    private var focalStepTask: Task<Void, Never>? = nil
+    
+    /// 依使用者反饋精準計算過渡步進：
+    /// 約每 15~25mm 一步，最多 2~3 個過渡步，最後停在目標值。
+    /// 徹底解決「13到100只有百位數變/1不變」與「100到200只改百位數」的問題，
+    /// 同時消除 1mm 過於密集的雜亂感，完美結合字符輪軸的機械滾動美學。
+    private func calculateFocalSteps(from start: Int, to end: Int) -> [Int] {
+        let diff = end - start
+        let absDiff = abs(diff)
+        guard absDiff > 0 else { return [end] }
+        
+        let numSteps: Int
+        if absDiff <= 8 {
+            // 小跨度 (例如 24->28mm)：直接 1 步到達
+            numSteps = 1
+        } else if absDiff <= 20 {
+            // 中小跨度 (例如 13->24, 24->13, 13->26, 26->13, 28->35, 35->48)：
+            // 1 個中間步 + 目標 (共 2 步，每步約 6~12mm)
+            numSteps = 2
+        } else if absDiff <= 55 {
+            // 中等跨度 (例如 24->48, 48->24, 48->100)：
+            // 2 個中間步 + 目標 (共 3 步，每步約 15~20mm)
+            numSteps = 3
+        } else {
+            // 大跨度 (例如 13->100, 100->200, 24->100, 13->200)：
+            // 3 個中間步 + 目標 (最多 3 個過渡步，共 4 步，每步約 25~30mm)
+            numSteps = 4
+        }
+        
+        var steps: [Int] = []
+        for i in 1..<numSteps {
+            let progress = Double(i) / Double(numSteps)
+            let val = Int(round(Double(start) + Double(diff) * progress))
+            if let last = steps.last {
+                if (diff > 0 && val > last) || (diff < 0 && val < last) {
+                    steps.append(val)
+                }
+            } else if val != start {
+                steps.append(val)
+            }
+        }
+        if steps.last != end {
+            steps.append(end)
+        }
+        return steps
+    }
+    
+    /// 驅動字符輪軸依 1~3 個順暢過渡步滾動至目標值
+    func animateSteppedFocalLength(from startMM: Int, to endMM: Int) {
+        focalStepTask?.cancel()
+        
+        let isCountingDown = (endMM < startMM)
+        self.isFocalCountingDown = isCountingDown
+        
+        guard startMM != endMM else {
+            self.currentFocalMM = endMM
+            return
+        }
+        
+        let steps = calculateFocalSteps(from: startMM, to: endMM)
+        let stepCount = steps.count
+        
+        let stepDuration: Double
+        let stepIntervalNs: UInt64
+        
+        switch stepCount {
+        case 1:
+            stepDuration = 0.22
+            stepIntervalNs = 220_000_000
+        case 2:
+            stepDuration = 0.12
+            stepIntervalNs = 125_000_000
+        case 3:
+            stepDuration = 0.09
+            stepIntervalNs = 95_000_000
+        default:
+            stepDuration = 0.075
+            stepIntervalNs = 78_000_000
+        }
+        
+        self.focalStepAnimationDuration = stepDuration
+        
+        if stepCount == 1 {
+            self.currentFocalMM = endMM
+            return
+        }
+        
+        focalStepTask = Task { @MainActor [weak self] in
+            for (idx, target) in steps.enumerated() {
+                if Task.isCancelled { break }
+                self?.currentFocalMM = target
+                if idx < stepCount - 1 {
+                    try? await Task.sleep(nanoseconds: stepIntervalNs)
+                }
+            }
+            guard !Task.isCancelled else { return }
+            self?.currentFocalMM = endMM
+            self?.focalStepTask = nil
+        }
+    }
+    
     func setFocalLength(mm: Int, smoothRamp: Bool = true) {
         let oldMM = self.currentFocalMM
-        if oldMM != mm {
-            let countsDown = (mm < oldMM)
+        if smoothRamp && oldMM != mm {
             if Thread.isMainThread {
-                self.isFocalCountingDown = countsDown
                 self.pendingFocalMM = mm
+                self.animateSteppedFocalLength(from: oldMM, to: mm)
+            } else {
+                DispatchQueue.main.async {
+                    self.pendingFocalMM = mm
+                    self.animateSteppedFocalLength(from: oldMM, to: mm)
+                }
+            }
+        } else if !smoothRamp {
+            self.focalStepTask?.cancel()
+            if Thread.isMainThread {
+                self.pendingFocalMM = nil
                 self.currentFocalMM = mm
             } else {
                 DispatchQueue.main.async {
-                    self.isFocalCountingDown = countsDown
-                    self.pendingFocalMM = mm
+                    self.pendingFocalMM = nil
                     self.currentFocalMM = mm
                 }
             }
@@ -1553,8 +1663,7 @@ final class CameraManager: NSObject, ObservableObject {
                 self.pendingFocalMM = targetMM
             } else {
                 self.pendingFocalMM = nil
-                if self.currentFocalMM != targetMM {
-                    self.isFocalCountingDown = (targetMM < self.currentFocalMM)
+                if self.focalStepTask == nil && self.currentFocalMM != targetMM {
                     self.currentFocalMM = targetMM
                 }
                 self.isOpticalStepActive = isOptical

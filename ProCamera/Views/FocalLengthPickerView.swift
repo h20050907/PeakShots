@@ -34,7 +34,7 @@ struct FocalLengthPickerView: View {
                             .font(.system(size: 14.5, weight: .bold, design: .monospaced))
                             .foregroundColor(topColor)
                             .contentTransition(.numericText(countsDown: camera.isFocalCountingDown))
-                            .animation(.snappy(duration: 0.28, extraBounce: 0.0), value: camera.currentFocalMM)
+                            .animation(.snappy(duration: camera.focalStepAnimationDuration, extraBounce: 0.0), value: camera.currentFocalMM)
                         Text("mm")
                             .font(.system(size: 9, weight: .semibold, design: .monospaced))
                             .foregroundColor(topColor.opacity(0.85))

@@ -12,11 +12,10 @@ struct FocalLengthPickerView: View {
             VStack(spacing: 5) {
                 // 1. 目前等效焦距數值標示 + 下方目前實際調用的實體鏡頭文字 (ULTRA-WIDE / WIDE / TELE / MACRO)
                 VStack(spacing: 1.5) {
-                    let displayMM = camera.pendingFocalMM ?? camera.currentFocalMM
                     let topColor: Color = camera.isMacroMode ? .macroGreen : .amberGold
                     
                     HStack(spacing: 2) {
-                        Text("\(displayMM)")
+                        Text("\(camera.currentFocalMM)")
                             .font(.system(size: 14.5, weight: .bold, design: .monospaced))
                             .foregroundColor(topColor)
                             .contentTransition(.numericText())
@@ -24,16 +23,18 @@ struct FocalLengthPickerView: View {
                             .font(.system(size: 9, weight: .semibold, design: .monospaced))
                             .foregroundColor(topColor.opacity(0.85))
                     }
+                    .animation(.spring(response: 0.16, dampingFraction: 0.85), value: camera.currentFocalMM)
                     .animation(.easeInOut(duration: 0.22), value: camera.isMacroMode)
                     
-                    // 顯示目前實際調用哪顆實體鏡頭 (ULTRA-WIDE / WIDE / TELE / MACRO)
-                    Text(camera.isMacroMode ? "ULTRA-WIDE (MACRO)" : camera.activePhysicalLens.displayTitle)
-                        .font(.system(size: 7.5, weight: .heavy, design: .monospaced))
-                        .foregroundColor(camera.isMacroMode ? Color.macroGreen.opacity(0.9) : .white.opacity(0.65))
+                    // 顯示目前實際調用哪顆實體鏡頭 (ULTRA-WIDE / WIDE / TELEPHOTO / MACRO)
+                    Text(camera.isMacroMode ? "MACRO" : camera.activePhysicalLens.displayTitle)
+                        .font(.system(size: 8.0, weight: .heavy, design: .monospaced))
+                        .foregroundColor(camera.isMacroMode ? Color.macroGreen.opacity(0.95) : .white.opacity(0.65))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .animation(.easeInOut(duration: 0.22), value: camera.isMacroMode)
                 }
+                .frame(width: 58)
                 .padding(.bottom, 2)
                 
                 // 2. 垂直焦段按鈕列表 (13mm 再次點擊切換為 26mm 微距，選取時變成微距綠；一般為琥珀黃)
@@ -41,14 +42,11 @@ struct FocalLengthPickerView: View {
                     ForEach(camera.focalPresets) { preset in
                         let isUW = (preset.mm == Int(round(camera.ultraWideBaseMM)))
                         let isMacroActive = (isUW && camera.isMacroMode)
+                        let activeMM = camera.pendingFocalMM ?? camera.currentFocalMM
                         
                         let isSelected = isMacroActive
-                            ? (camera.currentFocalMM == 26)
-                            : (camera.currentFocalMM == preset.mm && !camera.isMacroMode)
-                        
-                        let isPending = isMacroActive
-                            ? (camera.pendingFocalMM == 26 && !isSelected)
-                            : (camera.pendingFocalMM == preset.mm && !isSelected)
+                            ? (activeMM == 26)
+                            : (activeMM == preset.mm && !camera.isMacroMode)
                         
                         let activeColor: Color = isMacroActive ? .macroGreen : .amberGold
                         let labelText = isMacroActive ? "26" : preset.label
@@ -66,16 +64,12 @@ struct FocalLengthPickerView: View {
                                 
                                 Text(labelText)
                                     .font(.system(size: 11, weight: isSelected ? .heavy : .semibold, design: .monospaced))
-                                    .foregroundColor(
-                                        isSelected ? .black : (isPending ? .white : .white.opacity(0.85))
-                                    )
+                                    .foregroundColor(isSelected ? .black : .white.opacity(0.85))
                                     .contentTransition(.numericText())
                                 
                                 Text("mm")
                                     .font(.system(size: 8, weight: .medium, design: .monospaced))
-                                    .foregroundColor(
-                                        isSelected ? .black.opacity(0.75) : (isPending ? .white.opacity(0.7) : .white.opacity(0.45))
-                                    )
+                                    .foregroundColor(isSelected ? .black.opacity(0.75) : .white.opacity(0.45))
                             }
                             .frame(width: 58, height: 23)
                             .background(
@@ -83,7 +77,7 @@ struct FocalLengthPickerView: View {
                                     .fill(
                                         isSelected
                                             ? activeColor
-                                            : (isPending ? Color(white: 0.23) : Color(white: 0.13))
+                                            : Color(white: 0.13)
                                     )
                             )
                             .overlay(
@@ -91,12 +85,11 @@ struct FocalLengthPickerView: View {
                                     .stroke(
                                         isSelected
                                             ? activeColor
-                                            : (isPending ? Color.white.opacity(0.45) : Color.white.opacity(0.16)),
-                                        lineWidth: isSelected ? 1.0 : (isPending ? 1.0 : 0.8)
+                                            : Color.white.opacity(0.16),
+                                        lineWidth: isSelected ? 1.0 : 0.8
                                     )
                             )
                             .animation(.easeOut(duration: 0.14), value: isSelected)
-                            .animation(.easeOut(duration: 0.12), value: isPending)
                             .animation(.easeInOut(duration: 0.22), value: camera.isMacroMode)
                         }
                         .buttonStyle(.plain)
@@ -148,6 +141,7 @@ struct FocalLengthPickerView: View {
             
             Spacer(minLength: 0)
         }
+        .frame(width: 58)
     }
 }
 

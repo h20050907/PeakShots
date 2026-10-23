@@ -226,6 +226,7 @@ struct MainCameraView: View {
                                 }
                             }
                         )
+                        .frame(width: 58)
                     }
                     .padding(.trailing, 10)
                     .frame(maxHeight: fullHeight)

@@ -403,7 +403,19 @@ final class CameraManager: NSObject, ObservableObject {
             
             // 校準三顆實體鏡頭等效焦距基準 (13mm / 24mm / 100mm)
             self.calibratePhysicalLenses()
-        print("[CAMERA_MAX_ZOOM] uw=\(self.physicalUltraWideDevice?.maxAvailableVideoZoomFactor ?? -1) wide=\(self.physicalWideDevice?.maxAvailableVideoZoomFactor ?? -1) tele=\(self.physicalTeleDevice?.maxAvailableVideoZoomFactor ?? -1)")
+            
+            // 鎖定超廣角鏡頭 Geometric Distortion Correction (GDC) 為穩定開啟，防止變焦時畸變校正網格晃動
+            if let uw = self.physicalUltraWideDevice, uw.isGeometricDistortionCorrectionSupported {
+                do {
+                    try uw.lockForConfiguration()
+                    uw.isGeometricDistortionCorrectionEnabled = true
+                    uw.unlockForConfiguration()
+                } catch {
+                    print("[ProCamera] Failed to lock GDC on UW: \(error)")
+                }
+            }
+            
+            print("[CAMERA_MAX_ZOOM] uw=\(self.physicalUltraWideDevice?.maxAvailableVideoZoomFactor ?? -1) wide=\(self.physicalWideDevice?.maxAvailableVideoZoomFactor ?? -1) tele=\(self.physicalTeleDevice?.maxAvailableVideoZoomFactor ?? -1)")
             
             // 初始鏡頭：使用 48MP 主廣角實體鏡頭 (支援 24MP HEIF、48MP HEIF、48MP ProRAW 與手動曝光)
             guard let videoDevice = self.physicalWideDevice ?? self.physicalUltraWideDevice else {
@@ -931,25 +943,34 @@ final class CameraManager: NSObject, ObservableObject {
         
         zoomObservation = device.observe(\.videoZoomFactor, options: [.new]) { [weak self] dev, _ in
             guard let self = self else { return }
-            let isRamping = dev.isRampingVideoZoom
-            // 變焦滑行進行中或鏡頭交接過渡期間絕對不打斷主執行緒，確保硬體 60fps 滿速流暢變焦！
-            guard !isRamping, !self.isAwaitingNewLensFirstFrame, self.pendingPostSwitchAction == nil else { return }
+            guard !self.isAwaitingNewLensFirstFrame, self.pendingPostSwitchAction == nil else { return }
             
             let mm = self.focalMM(forZoomFactor: dev.videoZoomFactor, on: dev)
             let isOptical = self.opticalStops.contains(mm) || (self.sessionIsMacroMode && mm == 26)
+            let isRamping = dev.isRampingVideoZoom
             self.updateActivePhysicalLensIndicator(for: dev)
             
             DispatchQueue.main.async {
-                let finalMM = self.pendingFocalMM ?? mm
-                self.pendingFocalMM = nil
-                if self.currentFocalMM != finalMM {
-                    self.currentFocalMM = finalMM
-                    self.updateDisplayedMegapixels(forMM: finalMM)
+                if let pending = self.pendingFocalMM {
+                    if abs(mm - pending) <= 1 || !isRamping {
+                        self.currentFocalMM = pending
+                        self.pendingFocalMM = nil
+                        self.updateDisplayedMegapixels(forMM: pending)
+                    } else if self.currentFocalMM != mm {
+                        self.currentFocalMM = mm
+                        self.updateDisplayedMegapixels(forMM: mm)
+                    }
+                } else if self.currentFocalMM != mm {
+                    self.currentFocalMM = mm
+                    self.updateDisplayedMegapixels(forMM: mm)
                 }
+                
                 self.isOpticalStepActive = isOptical
-                if isOptical && self.lastHapticMM != finalMM {
+                if isOptical && self.lastHapticMM != mm {
                     HapticService.shared.opticalDetent()
-                    self.lastHapticMM = finalMM
+                    self.lastHapticMM = mm
+                } else if !isOptical && abs(mm - self.lastHapticMM) >= 2 {
+                    self.lastHapticMM = mm
                 }
             }
         }
@@ -1291,8 +1312,8 @@ final class CameraManager: NSObject, ObservableObject {
             let targetZoom = max(minZoom, min(maxZoom, rawZoom))
             
             if smoothRamp && abs(device.videoZoomFactor - targetZoom) > 0.02 {
-                // 變焦速率設定為 4.8：0.25~0.35 秒內平滑無縫變焦到位，硬體 60fps 滿幀零卡頓
-                let rate: Float = 4.8
+                // 變焦速率設定為 3.8：0.22~0.28 秒內平滑無縫變焦到位，硬體 60fps 滿幀零卡頓，兼顧數字滾動動畫
+                let rate: Float = 3.8
                 device.ramp(toVideoZoomFactor: targetZoom, withRate: rate)
                 didStartRamp = true
             } else {
@@ -1359,18 +1380,29 @@ final class CameraManager: NSObject, ObservableObject {
         
         let isDifferentLens = (targetDev != currentDev)
         
+        let requestID = self.latestFocalRequestID
+        
         if !isDifferentLens {
-            // 同一顆鏡頭內 (包含虛擬三鏡頭全焦段 13mm~200mm，或實體廣角 24mm~48mm)：
+            // 同一顆鏡頭內 (包含超廣角 13mm ↔ 26mm 微距，或實體廣角 24mm~48mm)：
             // 全程直接硬體連續平滑 ramp，60fps 零卡頓、零凍結、零 Session 重建！
             let didStartRamp = applyZoomAndFocusOnCurrentDevice(forMM: clampedMM, smoothRamp: smoothRamp)
             updateUIStateAfterFocalChange(targetMM: clampedMM, isOptical: isOptical, didStartRamp: didStartRamp)
+            if didStartRamp {
+                let currentZoom = currentDev.videoZoomFactor
+                let rawZoom = zoomFactor(forMM: CGFloat(clampedMM), on: currentDev)
+                let logRatio = abs(log2(max(0.01, Double(rawZoom / max(0.01, currentZoom)))))
+                let rampDuration = max(0.20, logRatio / 3.8)
+                self.sessionQueue.asyncAfter(deadline: .now() + rampDuration + 0.08) { [weak self] in
+                    guard let self = self, self.isLatestFocalRequest(requestID) else { return }
+                    self.updateUIStateAfterFocalChange(targetMM: clampedMM, isOptical: isOptical, didStartRamp: false)
+                }
+            }
             return
         }
         
         // 跨不同實體鏡頭連續變焦過渡 (Multi-Camera Continuous Zoom Transition)
         let currentMM = focalMM(forZoomFactor: currentDev.videoZoomFactor, on: currentDev)
         let isZoomingIn = (clampedMM > currentMM)
-        let requestID = self.latestFocalRequestID
         
         if smoothRamp {
             if isZoomingIn {

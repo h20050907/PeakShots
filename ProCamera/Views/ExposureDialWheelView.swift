@@ -132,9 +132,9 @@ struct ExposureDialWheelView: View {
                         let floatDist = abs(CGFloat(idx) - activeFloatIndex)
                         let isSelected = (idx == selectedIndex)
                         // 漸進式深度衰減：距離中心愈遠，刻度透明度與尺寸自然淡出至極暗，營造實體 3D 滾筒深度
-                        let proximity = max(0.0, 1.0 - floatDist / 2.8)
-                        let textOpacity = isSelected ? 1.0 : max(0.0, 0.72 * pow(proximity, 1.3))
-                        let tickOpacity = isSelected ? 1.0 : max(0.0, 0.60 * pow(proximity, 1.3))
+                        let proximity = max(0.0, 1.0 - floatDist / 3.8)
+                        let textOpacity = isSelected ? 1.0 : max(0.08, 0.85 * pow(proximity, 0.85))
+                        let tickOpacity = isSelected ? 1.0 : max(0.06, 0.75 * pow(proximity, 0.85))
                         let itemColor = secondaryColorForIndex?(idx) ?? (isSelected ? activeAccentColor : Color.white.opacity(tickOpacity))
                         let itemGlow = glowIntensityForIndex?(idx) ?? 0.0
                         
@@ -163,17 +163,17 @@ struct ExposureDialWheelView: View {
                 }
                 .offset(y: centerCalculation)
                 .allowsHitTesting(false)
-                // 核心關鍵遮罩：直接對滾動刻度套用上下 alpha 漸層，確保遠離中心的刻度與文字 100% 真正平滑淡出消失至深黑！
+                // 核心關鍵遮罩：平滑淡出邊緣，讓 ±0.7 等鄰近刻度清晰可見，並自然漸隱至頂底邊緣深黑
                 .mask(
                     LinearGradient(
                         stops: [
                             .init(color: .clear, location: 0.0),
-                            .init(color: .black.opacity(0.12), location: 0.12),
-                            .init(color: .black.opacity(0.75), location: 0.28),
-                            .init(color: .black, location: 0.38),
-                            .init(color: .black, location: 0.62),
-                            .init(color: .black.opacity(0.75), location: 0.72),
-                            .init(color: .black.opacity(0.12), location: 0.88),
+                            .init(color: .black.opacity(0.10), location: 0.05),
+                            .init(color: .black.opacity(0.60), location: 0.15),
+                            .init(color: .black, location: 0.25),
+                            .init(color: .black, location: 0.75),
+                            .init(color: .black.opacity(0.60), location: 0.85),
+                            .init(color: .black.opacity(0.10), location: 0.95),
                             .init(color: .clear, location: 1.0)
                         ],
                         startPoint: .top,
@@ -181,8 +181,8 @@ struct ExposureDialWheelView: View {
                     )
                 )
                 
-                // 上下邊緣光暈漸層與立體圓柱深黑遮罩 (深黑漸層變暗，3D 滾筒深度立體感)
-                let maskHeight = wheelHeight * 0.40
+                // 上下邊緣光暈漸層與立體圓柱深黑遮罩 (柔和深黑漸層，保持 ±0.7 清晰，邊緣平滑過渡至純黑)
+                let maskHeight = wheelHeight * 0.30
                 VStack {
                     if let topGlow = topGlowColor {
                         LinearGradient(
@@ -195,8 +195,8 @@ struct ExposureDialWheelView: View {
                         LinearGradient(
                             stops: [
                                 .init(color: Color.black, location: 0.0),
-                                .init(color: Color.black.opacity(0.85), location: 0.40),
-                                .init(color: Color.black.opacity(0.35), location: 0.75),
+                                .init(color: Color.black.opacity(0.70), location: 0.30),
+                                .init(color: Color.black.opacity(0.20), location: 0.70),
                                 .init(color: Color.clear, location: 1.0)
                             ],
                             startPoint: .top,
@@ -218,8 +218,8 @@ struct ExposureDialWheelView: View {
                         LinearGradient(
                             stops: [
                                 .init(color: Color.clear, location: 0.0),
-                                .init(color: Color.black.opacity(0.35), location: 0.25),
-                                .init(color: Color.black.opacity(0.85), location: 0.60),
+                                .init(color: Color.black.opacity(0.20), location: 0.30),
+                                .init(color: Color.black.opacity(0.70), location: 0.70),
                                 .init(color: Color.black, location: 1.0)
                             ],
                             startPoint: .top,

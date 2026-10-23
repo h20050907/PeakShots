@@ -14,11 +14,11 @@ struct ExposureDialWheelBase: View {
             .fill(
                 LinearGradient(
                     stops: [
-                        .init(color: (topGlowColor ?? Color.black).opacity(topGlowColor != nil ? 0.25 : 0.85), location: 0.0),
-                        .init(color: (topGlowColor ?? Color(white: 0.18)).opacity(topGlowColor != nil ? 0.08 : 0.95), location: 0.26),
+                        .init(color: (topGlowColor ?? Color(white: 0.10)).opacity(topGlowColor != nil ? 0.25 : 0.60), location: 0.0),
+                        .init(color: (topGlowColor ?? Color(white: 0.18)).opacity(topGlowColor != nil ? 0.08 : 0.88), location: 0.22),
                         .init(color: Color(white: 0.12).opacity(0.96), location: 0.50),
-                        .init(color: (bottomGlowColor ?? Color(white: 0.18)).opacity(bottomGlowColor != nil ? 0.08 : 0.95), location: 0.74),
-                        .init(color: (bottomGlowColor ?? Color.black).opacity(bottomGlowColor != nil ? 0.25 : 0.85), location: 1.0)
+                        .init(color: (bottomGlowColor ?? Color(white: 0.18)).opacity(bottomGlowColor != nil ? 0.08 : 0.88), location: 0.78),
+                        .init(color: (bottomGlowColor ?? Color(white: 0.10)).opacity(bottomGlowColor != nil ? 0.25 : 0.60), location: 1.0)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
@@ -49,7 +49,7 @@ struct ExposureDialWheelBase: View {
     }
 }
 
-/// 轉盤頂底深黑遮罩組件 (常駐顯示，切換模式時不閃爍不重開)
+/// 轉盤頂底深黑遮罩組件 (超寬平滑漸層過渡區，邊緣柔和半透不死黑)
 struct ExposureDialWheelOverlay: View {
     var width: CGFloat = 100.0
     var height: CGFloat = 178.0
@@ -57,54 +57,21 @@ struct ExposureDialWheelOverlay: View {
     var bottomGlowColor: Color? = nil
     
     var body: some View {
-        let maskHeight = height * 0.42
-        VStack {
-            if let topGlow = topGlowColor {
-                LinearGradient(
-                    colors: [topGlow.opacity(0.40), topGlow.opacity(0.14), Color.clear],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(height: 48)
-            } else {
-                LinearGradient(
-                    stops: [
-                        .init(color: Color.black.opacity(0.85), location: 0.0),
-                        .init(color: Color.black.opacity(0.68), location: 0.22),
-                        .init(color: Color.black.opacity(0.35), location: 0.52),
-                        .init(color: Color.black.opacity(0.10), location: 0.80),
-                        .init(color: Color.clear, location: 1.0)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(height: maskHeight)
-            }
-            
-            Spacer()
-            
-            if let bottomGlow = bottomGlowColor {
-                LinearGradient(
-                    colors: [Color.clear, bottomGlow.opacity(0.14), bottomGlow.opacity(0.40)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(height: 48)
-            } else {
-                LinearGradient(
-                    stops: [
-                        .init(color: Color.clear, location: 0.0),
-                        .init(color: Color.black.opacity(0.10), location: 0.20),
-                        .init(color: Color.black.opacity(0.35), location: 0.48),
-                        .init(color: Color.black.opacity(0.68), location: 0.78),
-                        .init(color: Color.black.opacity(0.85), location: 1.0)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(height: maskHeight)
-            }
-        }
+        LinearGradient(
+            stops: [
+                .init(color: Color.black.opacity(0.60), location: 0.0),
+                .init(color: Color.black.opacity(0.42), location: 0.15),
+                .init(color: Color.black.opacity(0.24), location: 0.28),
+                .init(color: Color.black.opacity(0.08), location: 0.40),
+                .init(color: Color.clear, location: 0.50),
+                .init(color: Color.black.opacity(0.08), location: 0.60),
+                .init(color: Color.black.opacity(0.24), location: 0.72),
+                .init(color: Color.black.opacity(0.42), location: 0.85),
+                .init(color: Color.black.opacity(0.60), location: 1.0)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
         .frame(width: width, height: height)
         .allowsHitTesting(false)
         .transaction { $0.animation = nil }
@@ -258,16 +225,14 @@ struct ExposureDialWheelView: View {
                 .mask(
                     LinearGradient(
                         stops: [
-                            .init(color: .clear, location: 0.0),
-                            .init(color: .black.opacity(0.20), location: 0.08),
-                            .init(color: .black.opacity(0.65), location: 0.20),
-                            .init(color: .black.opacity(0.92), location: 0.32),
-                            .init(color: .black, location: 0.38),
-                            .init(color: .black, location: 0.62),
-                            .init(color: .black.opacity(0.92), location: 0.68),
-                            .init(color: .black.opacity(0.65), location: 0.80),
-                            .init(color: .black.opacity(0.20), location: 0.92),
-                            .init(color: .clear, location: 1.0)
+                            .init(color: .black.opacity(0.40), location: 0.0),
+                            .init(color: .black.opacity(0.68), location: 0.15),
+                            .init(color: .black.opacity(0.90), location: 0.28),
+                            .init(color: .black, location: 0.40),
+                            .init(color: .black, location: 0.60),
+                            .init(color: .black.opacity(0.90), location: 0.72),
+                            .init(color: .black.opacity(0.68), location: 0.85),
+                            .init(color: .black.opacity(0.40), location: 1.0)
                         ],
                         startPoint: .top,
                         endPoint: .bottom

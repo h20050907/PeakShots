@@ -12,8 +12,21 @@ struct CameraPreviewView: UIViewRepresentable {
         var isStyleMode: Bool = false
         var onSwipeLeft: (() -> Void)?
         var onSwipeRight: (() -> Void)?
+        var onContrastUp: (() -> Void)?
+        var onContrastDown: (() -> Void)?
+        var onSaturationUp: (() -> Void)?
+        var onSaturationDown: (() -> Void)?
+        
         private var eventInteraction: AVCaptureEventInteraction?
         private var panGesture: UIPanGestureRecognizer?
+        private var panStartLocation: CGPoint = .zero
+        private var panGestureAxis: PanAxis = .none
+        
+        private enum PanAxis {
+            case none
+            case horizontal
+            case vertical
+        }
         
         override class var layerClass: AnyClass {
             return AVCaptureVideoPreviewLayer.self
@@ -53,7 +66,7 @@ struct CameraPreviewView: UIViewRepresentable {
             doubleTapGesture.numberOfTapsRequired = 2
             tapGesture.require(toFail: doubleTapGesture)
             
-            // 4. 在風格模式下左右滑動切換濾鏡
+            // 4. 在風格模式下滑動控制：水平滑動切換濾鏡；左半邊垂直滑動改變對比度，右半邊垂直滑動改變飽和度
             let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
             pan.cancelsTouchesInView = false
             pan.delegate = self
@@ -76,15 +89,65 @@ struct CameraPreviewView: UIViewRepresentable {
         
         @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
             guard isStyleMode else { return }
-            let translation = recognizer.translation(in: self)
-            let threshold: CGFloat = 36.0
             
-            if translation.x <= -threshold {
-                onSwipeLeft?()
-                recognizer.setTranslation(.zero, in: self)
-            } else if translation.x >= threshold {
-                onSwipeRight?()
-                recognizer.setTranslation(.zero, in: self)
+            switch recognizer.state {
+            case .began:
+                panStartLocation = recognizer.location(in: self)
+                panGestureAxis = .none
+                
+            case .changed:
+                let translation = recognizer.translation(in: self)
+                
+                if panGestureAxis == .none {
+                    // 死區判斷：當手指移動超過 6pt 時判定主軸為水平或垂直
+                    if abs(translation.x) >= 6 || abs(translation.y) >= 6 {
+                        if abs(translation.x) > abs(translation.y) {
+                            panGestureAxis = .horizontal
+                        } else {
+                            panGestureAxis = .vertical
+                        }
+                    } else {
+                        return
+                    }
+                }
+                
+                if panGestureAxis == .horizontal {
+                    let threshold: CGFloat = 36.0
+                    if translation.x <= -threshold {
+                        onSwipeLeft?()
+                        recognizer.setTranslation(.zero, in: self)
+                    } else if translation.x >= threshold {
+                        onSwipeRight?()
+                        recognizer.setTranslation(.zero, in: self)
+                    }
+                } else if panGestureAxis == .vertical {
+                    let threshold: CGFloat = 28.0
+                    let isLeftSide = panStartLocation.x < bounds.width / 2.0
+                    
+                    if translation.y <= -threshold {
+                        // 往上滑動：數值調高
+                        if isLeftSide {
+                            onContrastUp?()
+                        } else {
+                            onSaturationUp?()
+                        }
+                        recognizer.setTranslation(.zero, in: self)
+                    } else if translation.y >= threshold {
+                        // 往下滑動：數值調低
+                        if isLeftSide {
+                            onContrastDown?()
+                        } else {
+                            onSaturationDown?()
+                        }
+                        recognizer.setTranslation(.zero, in: self)
+                    }
+                }
+                
+            case .ended, .cancelled:
+                panGestureAxis = .none
+                
+            default:
+                break
             }
         }
         
@@ -141,6 +204,22 @@ struct CameraPreviewView: UIViewRepresentable {
         view.onSwipeRight = { [weak camera] in
             guard let camera = camera, camera.isStyleMode else { return }
             camera.previousFilter()
+        }
+        view.onContrastUp = { [weak camera] in
+            guard let camera = camera, camera.isStyleMode else { return }
+            camera.increaseContrast()
+        }
+        view.onContrastDown = { [weak camera] in
+            guard let camera = camera, camera.isStyleMode else { return }
+            camera.decreaseContrast()
+        }
+        view.onSaturationUp = { [weak camera] in
+            guard let camera = camera, camera.isStyleMode else { return }
+            camera.increaseSaturation()
+        }
+        view.onSaturationDown = { [weak camera] in
+            guard let camera = camera, camera.isStyleMode else { return }
+            camera.decreaseSaturation()
         }
         
         view.onHardwareCapture = { [weak camera] in

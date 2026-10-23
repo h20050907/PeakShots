@@ -344,52 +344,104 @@ struct CameraHUDOverlay: View {
                 }
                 .allowsHitTesting(false)
                 
-                // 5. 右下角風格濾鏡 HUD (僅在非 standard 濾鏡啟用時顯示，點擊可直接重置關閉)
-                if camera.activeFilter != .standard {
+                // 5. 畫面中央微調提示 Toast (如「對比度 +2」、「飽和度 -1」、「經典黑白」)
+                if let toast = camera.toastMessage {
+                    VStack {
+                        Spacer().frame(height: 18)
+                        Text(toast)
+                            .font(.system(size: 13.5, weight: .bold, design: .monospaced))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7.5)
+                            .background(Capsule().fill(Color.black.opacity(0.72)))
+                            .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 0.8))
+                            .transition(.asymmetric(
+                                insertion: .scale(scale: 0.9).combined(with: .opacity),
+                                removal: .scale(scale: 0.9).combined(with: .opacity)
+                            ))
+                        Spacer()
+                    }
+                    .allowsHitTesting(false)
+                    .animation(.spring(response: 0.28, dampingFraction: 0.82), value: camera.toastMessage)
+                }
+                
+                // 6. 右下角風格微調與濾鏡 HUD (開啟 RAW 時全部關閉)
+                let hasToneAdjustments = (camera.activeContrastStep != 0 || camera.activeSaturationStep != 0)
+                let hasFilter = (camera.activeFilter != .standard)
+                
+                if (hasToneAdjustments || hasFilter) && !camera.isProRAWMode {
                     VStack {
                         Spacer()
-                        HStack {
+                        HStack(spacing: 8) {
                             Spacer()
-                            Button(action: {
-                                HapticService.shared.buttonTap()
-                                withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                                    camera.setFilter(.standard)
+                            
+                            // 6.1 對比與飽和共用回復按鈕 (點擊重設對比與飽和為 0)
+                            if hasToneAdjustments {
+                                Button(action: {
+                                    camera.resetToneAdjustments()
+                                }) {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "arrow.counterclockwise")
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundColor(.white.opacity(0.85))
+                                        
+                                        let cText = camera.activeContrastStep != 0 ? "C\(camera.activeContrastStep > 0 ? "+" : "")\(camera.activeContrastStep)" : ""
+                                        let sText = camera.activeSaturationStep != 0 ? "S\(camera.activeSaturationStep > 0 ? "+" : "")\(camera.activeSaturationStep)" : ""
+                                        let summary = [cText, sText].filter { !$0.isEmpty }.joined(separator: " ")
+                                        
+                                        Text(summary.isEmpty ? "還原" : summary)
+                                            .font(.system(size: 11.5, weight: .heavy, design: .monospaced))
+                                            .foregroundColor(.white)
+                                    }
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 7)
+                                    .background(Capsule().fill(Color.black.opacity(0.70)))
+                                    .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 0.8))
                                 }
-                            }) {
-                                HStack(spacing: 5) {
-                                    Circle()
-                                        .fill(camera.activeFilter.accentColor)
-                                        .frame(width: 6, height: 6)
-                                        .shadow(color: camera.activeFilter.accentColor.opacity(0.8), radius: 2)
-                                    
-                                    Text(camera.activeFilter.hudTitle)
-                                        .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
-                                        .foregroundColor(.white)
-                                        .tracking(0.8)
-                                    
-                                    Image(systemName: "xmark")
-                                        .font(.system(size: 7.5, weight: .bold))
-                                        .foregroundColor(.white.opacity(0.6))
-                                }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4.5)
-                                .background(
-                                    Capsule()
-                                        .fill(Color.black.opacity(0.68))
-                                )
-                                .overlay(
-                                    Capsule()
-                                        .stroke(Color.white.opacity(0.22), lineWidth: 0.8)
-                                )
+                                .buttonStyle(.plain)
+                                .transition(.asymmetric(
+                                    insertion: .scale(scale: 0.85).combined(with: .opacity),
+                                    removal: .scale(scale: 0.85).combined(with: .opacity)
+                                ))
                             }
-                            .buttonStyle(.plain)
-                            .padding(.trailing, 10)
-                            .padding(.bottom, 10)
-                            .transition(.asymmetric(
-                                insertion: .scale(scale: 0.85).combined(with: .opacity),
-                                removal: .scale(scale: 0.85).combined(with: .opacity)
-                            ))
+                            
+                            // 6.2 濾鏡 HUD 按鈕 (稍微做大一點，點擊重設回標準原色)
+                            if hasFilter {
+                                Button(action: {
+                                    HapticService.shared.buttonTap()
+                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                                        camera.setFilter(.standard)
+                                    }
+                                }) {
+                                    HStack(spacing: 6) {
+                                        Circle()
+                                            .fill(camera.activeFilter.accentColor)
+                                            .frame(width: 8, height: 8)
+                                            .shadow(color: camera.activeFilter.accentColor.opacity(0.8), radius: 3)
+                                        
+                                        Text(camera.activeFilter.hudTitle)
+                                            .font(.system(size: 12, weight: .heavy, design: .monospaced))
+                                            .foregroundColor(.white)
+                                            .tracking(0.8)
+                                        
+                                        Image(systemName: "xmark")
+                                            .font(.system(size: 9, weight: .bold))
+                                            .foregroundColor(.white.opacity(0.65))
+                                    }
+                                    .padding(.horizontal, 13)
+                                    .padding(.vertical, 7.5)
+                                    .background(Capsule().fill(Color.black.opacity(0.72)))
+                                    .overlay(Capsule().stroke(Color.white.opacity(0.28), lineWidth: 0.9))
+                                }
+                                .buttonStyle(.plain)
+                                .transition(.asymmetric(
+                                    insertion: .scale(scale: 0.85).combined(with: .opacity),
+                                    removal: .scale(scale: 0.85).combined(with: .opacity)
+                                ))
+                            }
                         }
+                        .padding(.trailing, 10)
+                        .padding(.bottom, 10)
                     }
                 }
                 

@@ -162,6 +162,24 @@ struct ExposureDialWheelView: View {
                     )
                 }
                 
+                // 轉盤左右兩側高亮細線 (手指觸碰時左右細線發光淡入淡出，頂部與底部不亮，保留通透開口)
+                HStack {
+                    Rectangle()
+                        .fill(activeAccentColor)
+                        .frame(width: 1.2)
+                        .shadow(color: activeAccentColor.opacity(0.70), radius: 5)
+                    Spacer()
+                    Rectangle()
+                        .fill(activeAccentColor)
+                        .frame(width: 1.2)
+                        .shadow(color: activeAccentColor.opacity(0.70), radius: 5)
+                }
+                .frame(width: finalWidth, height: wheelHeight)
+                .clipShape(RoundedRectangle(cornerRadius: 13))
+                .opacity(isTouched ? 0.90 : 0.0)
+                .animation(.easeInOut(duration: 0.22), value: isTouched)
+                .allowsHitTesting(false)
+                
                 // 中央指示窗與指針 (左右兩側指針，拖曳時點亮明亮光暈：EV/快門為琥珀金光，黑柔為白光)
                 HStack(spacing: 0) {
                     Rectangle()

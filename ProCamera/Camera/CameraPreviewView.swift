@@ -155,12 +155,22 @@ struct CameraPreviewView: UIViewRepresentable {
             return true
         }
         
-        // 黑柔濾鏡即時預覽層：顯示「原圖 + 高光光暈」的合成畫面 (不攔截觸控)
+        // 黑柔與風格濾鏡即時預覽層：顯示合成後的即時預覽畫面 (100% 不透明、停用隱式動畫，防切換閃爍)
         private let mistLayer: CALayer = {
             let l = CALayer()
             l.contentsGravity = .resizeAspect
             l.isHidden = true
             l.masksToBounds = true
+            l.isOpaque = true
+            l.backgroundColor = UIColor.black.cgColor
+            l.actions = [
+                "contents": NSNull(),
+                "hidden": NSNull(),
+                "opacity": NSNull(),
+                "bounds": NSNull(),
+                "position": NSNull(),
+                "sublayers": NSNull()
+            ]
             return l
         }()
         
@@ -173,7 +183,9 @@ struct CameraPreviewView: UIViewRepresentable {
             }
             if let image = image {
                 mistLayer.contents = image
-                mistLayer.isHidden = false
+                if mistLayer.isHidden {
+                    mistLayer.isHidden = false
+                }
             } else {
                 mistLayer.isHidden = true
                 mistLayer.contents = nil
@@ -183,10 +195,13 @@ struct CameraPreviewView: UIViewRepresentable {
         
         override func layoutSubviews() {
             super.layoutSubviews()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
             mistLayer.frame = bounds
             videoPreviewLayer.frame = bounds
             // 保持原生 4:3 完整感光元件畫幅，不裁切畫面
             videoPreviewLayer.videoGravity = .resizeAspect
+            CATransaction.commit()
         }
     }
     

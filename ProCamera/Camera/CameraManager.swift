@@ -63,44 +63,44 @@ enum PhotoQualityMode: String, CaseIterable, Identifiable {
 // MARK: - 風格濾鏡 (Film Simulation & Picture Styles)
 enum CameraFilter: Int, CaseIterable, Identifiable {
     case standard = 0     // 標準原色 (原廠色彩 / 無濾鏡)
-    case chrome = 1       // 鮮豔正片 (Fuji Velvia / Kodakchrome - 濃郁通透、經典正片)
-    case warmFilm = 2     // 暖陽膠片 (Kodak Portra 400 - 金琥珀調、柔和高光、溫潤膠卷感)
-    case coolCine = 3     // 電影冷調 (Cinematic Teal / Cold - 青藍冷調、冷冽高對比、現代文藝)
-    case muted = 4        // 復古褪色 (Muted Vintage / Bleach Bypass - 低飽和、微煙燻灰階、日系復古)
-    case mono = 5         // 經典黑白 (Leica Monochrome - 高反差、深邃暗部、純粹光影，最右邊)
+    case coolCine = 1     // 電影冷調 (Cold - 青藍冷調、冷冽高對比、現代文藝)
+    case warmFilm = 2     // 暖陽膠片 (Warm - Kodak Portra 400 - 金琥珀調、柔和高光、溫潤膠卷感)
+    case muted = 3        // 復古褪色 (Muted - 低飽和、微煙燻灰階、日系復古)
+    case mono = 4         // 經典黑白 (Mono - Leica Monochrome - 高反差、深邃暗部、純粹光影)
+    case chrome = 5       // 鮮豔正片 (Chrome - Fuji Velvia / Kodakchrome - 通透立體、經典正片)
     
     var id: Int { rawValue }
     
     var hudTitle: String {
         switch self {
         case .standard: return "STD"
-        case .chrome: return "CHROME"
-        case .warmFilm: return "WARM"
         case .coolCine: return "COLD"
+        case .warmFilm: return "WARM"
         case .muted: return "MUTED"
         case .mono: return "MONO"
+        case .chrome: return "CHROME"
         }
     }
     
     var displayName: String {
         switch self {
         case .standard: return "標準原色"
-        case .chrome: return "鮮豔正片"
-        case .warmFilm: return "暖陽膠片"
         case .coolCine: return "電影冷調"
+        case .warmFilm: return "暖陽膠片"
         case .muted: return "復古褪色"
         case .mono: return "經典黑白"
+        case .chrome: return "鮮豔正片"
         }
     }
     
     var accentColor: Color {
         switch self {
         case .standard: return .clear
-        case .chrome: return Color(red: 0.15, green: 0.85, blue: 0.98)
-        case .warmFilm: return Color(red: 1.0, green: 0.65, blue: 0.15)
         case .coolCine: return Color(red: 0.3, green: 0.82, blue: 0.88)
+        case .warmFilm: return Color(red: 1.0, green: 0.65, blue: 0.15)
         case .muted: return Color(red: 0.85, green: 0.75, blue: 0.65)
         case .mono: return Color(white: 0.95)
+        case .chrome: return Color(red: 0.15, green: 0.85, blue: 0.98)
         }
     }
     
@@ -113,10 +113,12 @@ enum CameraFilter: Int, CaseIterable, Identifiable {
         case .standard:
             break
             
-        case .chrome:
-            if let chrome = CIFilter(name: "CIPhotoEffectChrome") {
-                chrome.setValue(image, forKey: kCIInputImageKey)
-                if let out = chrome.outputImage?.cropped(to: extent) {
+        case .coolCine:
+            if let temp = CIFilter(name: "CITemperatureAndTint") {
+                temp.setValue(image, forKey: kCIInputImageKey)
+                temp.setValue(CIVector(x: 6500, y: 0), forKey: "inputNeutral")
+                temp.setValue(CIVector(x: 7500, y: -8), forKey: "inputTargetNeutral")
+                if let out = temp.outputImage?.cropped(to: extent) {
                     image = out
                 }
             }
@@ -126,16 +128,6 @@ enum CameraFilter: Int, CaseIterable, Identifiable {
                 temp.setValue(image, forKey: kCIInputImageKey)
                 temp.setValue(CIVector(x: 6500, y: 0), forKey: "inputNeutral")
                 temp.setValue(CIVector(x: 5700, y: 6), forKey: "inputTargetNeutral")
-                if let out = temp.outputImage?.cropped(to: extent) {
-                    image = out
-                }
-            }
-            
-        case .coolCine:
-            if let temp = CIFilter(name: "CITemperatureAndTint") {
-                temp.setValue(image, forKey: kCIInputImageKey)
-                temp.setValue(CIVector(x: 6500, y: 0), forKey: "inputNeutral")
-                temp.setValue(CIVector(x: 7500, y: -8), forKey: "inputTargetNeutral")
                 if let out = temp.outputImage?.cropped(to: extent) {
                     image = out
                 }
@@ -156,6 +148,14 @@ enum CameraFilter: Int, CaseIterable, Identifiable {
                     image = out
                 }
             }
+            
+        case .chrome:
+            if let chrome = CIFilter(name: "CIPhotoEffectChrome") {
+                chrome.setValue(image, forKey: kCIInputImageKey)
+                if let out = chrome.outputImage?.cropped(to: extent) {
+                    image = out
+                }
+            }
         }
         
         // 濾鏡基準係數
@@ -169,19 +169,14 @@ enum CameraFilter: Int, CaseIterable, Identifiable {
             baseSaturation = 1.00
             baseBrightness = 0.00
             
-        case .chrome:
-            baseContrast = 1.06
-            baseSaturation = 1.10
+        case .coolCine:
+            baseContrast = 1.12
+            baseSaturation = 0.95
             baseBrightness = 0.00
             
         case .warmFilm:
             baseContrast = 1.04
             baseSaturation = 1.10
-            baseBrightness = 0.00
-            
-        case .coolCine:
-            baseContrast = 1.12
-            baseSaturation = 0.95
             baseBrightness = 0.00
             
         case .muted:
@@ -193,6 +188,11 @@ enum CameraFilter: Int, CaseIterable, Identifiable {
             baseContrast = 1.16
             baseSaturation = 0.00
             baseBrightness = -0.02
+            
+        case .chrome:
+            baseContrast = 1.05
+            baseSaturation = 0.82 // 降低 Chrome 濾鏡自己的飽和度，避免過豔，更為純淨精緻
+            baseBrightness = 0.00
         }
         
         // 對比度階梯：全部變成 1/2 (每階 3%，-5 ... 0 ... +5)
@@ -461,6 +461,8 @@ final class CameraManager: NSObject, ObservableObject {
         .useSoftwareRenderer: false,
         .highQualityDownsample: true
     ])
+    private static let sRGBColorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+    private var latestRenderedPreviewCGImage: CGImage? = nil
     
     // iOS 17+ 畫面與拍照水平方向協調器
     private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
@@ -1228,7 +1230,7 @@ final class CameraManager: NSObject, ObservableObject {
         let ciImage = CIImage(cvPixelBuffer: pb)
         pixelBufferLock.unlock()
         
-        guard let cgImage = self.ciContext.createCGImage(ciImage, from: ciImage.extent) else {
+        guard let cgImage = self.ciContext.createCGImage(ciImage, from: ciImage.extent, format: .BGRA8, colorSpace: CameraManager.sRGBColorSpace) else {
             return nil
         }
         return UIImage(cgImage: cgImage)
@@ -2643,7 +2645,7 @@ final class CameraManager: NSObject, ObservableObject {
             let tiny = base.transformed(by: CGAffineTransform(scaleX: gs, y: gs))
             guard let glowTiny = makeMistGlow(from: tiny, fraction: f) else {
                 let out = filter.apply(to: base, contrastStep: activeContrastStep, saturationStep: activeSaturationStep).cropped(to: baseExt)
-                return ciContext.createCGImage(out, from: baseExt)
+                return ciContext.createCGImage(out, from: baseExt, format: .BGRA8, colorSpace: CameraManager.sRGBColorSpace)
             }
             let glow = glowTiny
                 .transformed(by: CGAffineTransform(scaleX: 1.0 / gs, y: 1.0 / gs))
@@ -2656,7 +2658,7 @@ final class CameraManager: NSObject, ObservableObject {
         
         // 2. 色彩風格與對比/飽和度調色階段 (施加於光學影像上)
         let gradedCI = filter.apply(to: opticalCI, contrastStep: activeContrastStep, saturationStep: activeSaturationStep).cropped(to: baseExt)
-        return ciContext.createCGImage(gradedCI, from: baseExt)
+        return ciContext.createCGImage(gradedCI, from: baseExt, format: .BGRA8, colorSpace: CameraManager.sRGBColorSpace)
     }
     
     // MARK: - AF-C 連續自動對焦與 AF-S 單次對焦
@@ -3002,11 +3004,13 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
                 self.lastMistPreviewTime = now
                 self.mistPreviewActive = true
                 if let img = self.renderRealtimePreview(from: pb, filter: filter, fraction: mistFraction) {
+                    self.latestRenderedPreviewCGImage = img
                     DispatchQueue.main.async { [weak self] in self?.mistPreviewHandler?(img) }
                 }
             }
         } else if self.mistPreviewActive {
             self.mistPreviewActive = false
+            self.latestRenderedPreviewCGImage = nil
             DispatchQueue.main.async { [weak self] in self?.mistPreviewHandler?(nil) }
         }
         
@@ -3025,33 +3029,59 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
         guard now - lastHistogramTime >= 0.14 else { return }
         lastHistogramTime = now
         
-        guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
-        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
-        
-        guard let baseAddress = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0) else { return }
-        let width = CVPixelBufferGetWidthOfPlane(pixelBuffer, 0)
-        let height = CVPixelBufferGetHeightOfPlane(pixelBuffer, 0)
-        let bytesPerRow = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0)
-        
         let binCount = 48
         var counts = [Int](repeating: 0, count: binCount)
         var totalSamples = 0
         var shadowClipCount = 0
         var highlightClipCount = 0
         
-        let ptr = baseAddress.assumingMemoryBound(to: UInt8.self)
-        let step = 16
-        
-        for y in stride(from: 0, to: height, by: step) {
-            let rowPtr = ptr + y * bytesPerRow
-            for x in stride(from: 0, to: width, by: step) {
-                let luma = Int(rowPtr[x])
-                if luma <= 6 { shadowClipCount += 1 }
-                if luma >= 249 { highlightClipCount += 1 }
-                let bin = min(binCount - 1, (luma * binCount) / 256)
-                counts[bin] += 1
-                totalSamples += 1
+        // 優先從最終成像 (包含風格濾鏡、對比度、飽和度微調與黑柔漫射效果) 計算直方圖，反映肉眼所見最終畫面
+        if let previewImg = self.latestRenderedPreviewCGImage,
+           let data = previewImg.dataProvider?.data,
+           let ptr = CFDataGetBytePtr(data) {
+            let width = previewImg.width
+            let height = previewImg.height
+            let bytesPerRow = previewImg.bytesPerRow
+            let step = 16
+            
+            for y in stride(from: 0, to: height, by: step) {
+                let rowOffset = y * bytesPerRow
+                for x in stride(from: 0, to: width, by: step) {
+                    let pxOffset = rowOffset + x * 4
+                    let b = Int(ptr[pxOffset])
+                    let g = Int(ptr[pxOffset + 1])
+                    let r = Int(ptr[pxOffset + 2])
+                    // ITU-R BT.709 亮度公式
+                    let luma = (r * 54 + g * 183 + b * 19) >> 8
+                    if luma <= 6 { shadowClipCount += 1 }
+                    if luma >= 249 { highlightClipCount += 1 }
+                    let bin = min(binCount - 1, (luma * binCount) / 256)
+                    counts[bin] += 1
+                    totalSamples += 1
+                }
+            }
+        } else if let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
+            // 若為純標準色彩無後處理，直接由感光元件硬體 Y 通道快速統計
+            CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
+            
+            guard let baseAddress = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0) else { return }
+            let width = CVPixelBufferGetWidthOfPlane(pixelBuffer, 0)
+            let height = CVPixelBufferGetHeightOfPlane(pixelBuffer, 0)
+            let bytesPerRow = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0)
+            let ptr = baseAddress.assumingMemoryBound(to: UInt8.self)
+            let step = 16
+            
+            for y in stride(from: 0, to: height, by: step) {
+                let rowPtr = ptr + y * bytesPerRow
+                for x in stride(from: 0, to: width, by: step) {
+                    let luma = Int(rowPtr[x])
+                    if luma <= 6 { shadowClipCount += 1 }
+                    if luma >= 249 { highlightClipCount += 1 }
+                    let bin = min(binCount - 1, (luma * binCount) / 256)
+                    counts[bin] += 1
+                    totalSamples += 1
+                }
             }
         }
         
@@ -3249,7 +3279,7 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
         // 2. 套用指定風格濾鏡與對比度/飽和度 (將色調曲線、黑白反差、膠片調色統一作用於光學畫面)
         let finalCI = filter.apply(to: ciImage, contrastStep: activeContrastStep, saturationStep: activeSaturationStep).cropped(to: extent)
         
-        guard let outputCG = self.ciContext.createCGImage(finalCI, from: extent) else { return nil }
+        guard let outputCG = self.ciContext.createCGImage(finalCI, from: extent, format: .BGRA8, colorSpace: CameraManager.sRGBColorSpace) else { return nil }
         
         // 3. 完整複製原照片之 Metadata (含 Exif, TIFF, MakerApple, GPS, 鏡頭參數等)
         var metadata: [String: Any] = photo.metadata

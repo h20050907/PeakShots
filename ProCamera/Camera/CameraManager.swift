@@ -81,7 +81,17 @@ final class CameraManager: NSObject, ObservableObject {
     @Published var isMacroMode: Bool = false // 是否開啟 26mm 超廣角微距 (Macro) 模式
     
     // MARK: - 風格模式 (Style Mode)
-    @Published var isStyleMode: Bool = false // 是否處於風格模式 (連點兩下切換)
+    @Published var isStyleMode: Bool = false {
+        didSet {
+            guard oldValue != isStyleMode else { return }
+            if isStyleMode {
+                // 開啟風格模式時強制切回 HEIF
+                if isProRAWMode {
+                    isProRAWMode = false
+                }
+            }
+        }
+    }
     
     // 1. 白平衡 (White Balance)
     // 相對色溫檔位：簡明短數字，無冗長尾綴
@@ -149,6 +159,12 @@ final class CameraManager: NSObject, ObservableObject {
             guard oldValue != isProRAWMode else { return }
             if isProRAWMode {
                 photoQualityMode = .ultra48MP
+                // 開啟 RAW 強制關掉風格模式、自動切回自動白平衡、效果全關
+                if isStyleMode {
+                    isStyleMode = false
+                }
+                resetWhiteBalanceToAuto()
+                resetBlackMist()
             } else {
                 photoQualityMode = .standard
             }
@@ -516,6 +532,11 @@ final class CameraManager: NSObject, ObservableObject {
                 if self.session.canAddOutput(self.videoDataOutput) {
                     self.session.addOutput(self.videoDataOutput)
                 }
+                if let conn = self.videoDataOutput.connection(with: .video) {
+                    if conn.isVideoStabilizationSupported {
+                        conn.preferredVideoStabilizationMode = .off
+                    }
+                }
                 
                 self.session.commitConfiguration()
                 self.configureHardwareCameraControlsOnSessionQueue()
@@ -609,6 +630,10 @@ final class CameraManager: NSObject, ObservableObject {
                 try device.lockForConfiguration()
                 if device.activeFormat != targetFormat {
                     device.activeFormat = targetFormat
+                }
+                // 鎖定 GDC (Geometric Distortion Correction) 為穩定開啟，防止切換 Format 後網格晃動
+                if device.isGeometricDistortionCorrectionSupported {
+                    device.isGeometricDistortionCorrectionEnabled = true
                 }
                 device.unlockForConfiguration()
             } catch {
@@ -851,6 +876,9 @@ final class CameraManager: NSObject, ObservableObject {
                     let minZoom = targetDevice.minAvailableVideoZoomFactor
                     let maxZoom = min(targetDevice.maxAvailableVideoZoomFactor, 16.0)
                     targetDevice.videoZoomFactor = max(minZoom, min(maxZoom, initialZoom))
+                    if targetDevice.isGeometricDistortionCorrectionSupported {
+                        targetDevice.isGeometricDistortionCorrectionEnabled = true
+                    }
                     
                     // 關鍵：新鏡頭加入時立即同步曝光模式與 EV 補償，避免未設置 bias 導致測光跳動
                     if self.sessionShutterIndex == 0 {
@@ -1029,6 +1057,11 @@ final class CameraManager: NSObject, ObservableObject {
         self.boundPreviewLayer = previewLayer
         if let container = containerView {
             self.previewContainerView = container
+        }
+        if let conn = previewLayer.connection {
+            if conn.isVideoStabilizationSupported {
+                conn.preferredVideoStabilizationMode = .off
+            }
         }
         if let device = currentDevice {
             setupRotationCoordinator(for: device, previewLayer: previewLayer)
@@ -1495,6 +1528,10 @@ final class CameraManager: NSObject, ObservableObject {
             } else {
                 device.cancelVideoZoomRamp()
                 device.videoZoomFactor = targetZoom
+            }
+            
+            if device.isGeometricDistortionCorrectionSupported && !device.isGeometricDistortionCorrectionEnabled {
+                device.isGeometricDistortionCorrectionEnabled = true
             }
             
             if self.isContinuousAF && device.isFocusModeSupported(.continuousAutoFocus) {
@@ -2656,11 +2693,10 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
         
         var finalPhotoData = photoData
         let currentMist = self.blackMistIntensity
-        if !isRaw, currentMist > 0, let srcImg = thumbSource {
-            let mistImg = self.applyBlackMistFilter(to: srcImg, intensity: currentMist)
-            thumbSource = mistImg
-            if let mistData = mistImg.jpegData(compressionQuality: 0.96) {
-                finalPhotoData = mistData
+        if !isRaw, currentMist > 0 {
+            if let result = self.processPhotoWithBlackMistPreservingEXIF(photo: photo, originalData: photoData, intensity: currentMist) {
+                finalPhotoData = result.data
+                thumbSource = result.thumb
             }
         }
         
@@ -2689,9 +2725,10 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
                     options.originalFilename = "IMG_\(timestamp).DNG"
                     creationRequest.addResource(with: .photo, data: photoData, options: options)
                 } else {
-                    // 原生滿血高解析度 HEIF (48MP / 24MP，若開啟黑柔濾鏡則套用柔焦光暈)
-                    options.uniformTypeIdentifier = (currentMist > 0) ? UTType.jpeg.identifier : UTType.heic.identifier
-                    options.originalFilename = (currentMist > 0) ? "IMG_\(timestamp).JPG" : "IMG_\(timestamp).HEIC"
+                    // 原生滿血高解析度 HEIF (48MP / 24MP，黑柔濾鏡完整保留 EXIF 與相機拍攝參數)
+                    let isHEIF = (finalPhotoData.count >= 12 && finalPhotoData.prefix(12).contains(Data([0x66, 0x74, 0x79, 0x70])))
+                    options.uniformTypeIdentifier = isHEIF ? UTType.heic.identifier : UTType.jpeg.identifier
+                    options.originalFilename = isHEIF ? "IMG_\(timestamp).HEIC" : "IMG_\(timestamp).JPG"
                     creationRequest.addResource(with: .photo, data: finalPhotoData, options: options)
                 }
             } completionHandler: { [weak self] success, err in
@@ -2706,6 +2743,63 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
                 }
             }
         }
+    }
+    
+    /// 套用黑柔濾鏡並將原照片的 100% 完整 EXIF / TIFF / MakerApple / GPS 元資料寫入輸出影像 (HEIF 格式)
+    private func processPhotoWithBlackMistPreservingEXIF(photo: AVCapturePhoto, originalData: Data, intensity: Int) -> (data: Data, thumb: UIImage)? {
+        guard intensity > 0 else { return nil }
+        guard let srcImg = UIImage(data: originalData) else { return nil }
+        
+        let mistImg = self.applyBlackMistFilter(to: srcImg, intensity: intensity)
+        guard let mistCG = mistImg.cgImage else { return nil }
+        
+        // 1. 完整複製原照片之 Metadata (含 Exif, TIFF, MakerApple, GPS, 鏡頭參數等)
+        var metadata: [String: Any] = photo.metadata
+        if let src = CGImageSourceCreateWithData(originalData as CFData, nil),
+           let srcProps = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [String: Any] {
+            for (k, v) in srcProps {
+                if metadata[k] == nil {
+                    metadata[k] = v
+                }
+            }
+        }
+        
+        // 2. 因為 Core Image 濾鏡渲染後的 mistCG 像素方位已直接正規化為正立 (Up)，
+        //    因此將 Orientation 設定為 1 (Top-Left / Up)，避免相簿重複二次旋轉
+        metadata[kCGImagePropertyOrientation as String] = 1
+        if var tiff = metadata[kCGImagePropertyTIFFDictionary as String] as? [String: Any] {
+            tiff[kCGImagePropertyTIFFOrientation as String] = 1
+            metadata[kCGImagePropertyTIFFDictionary as String] = tiff
+        }
+        metadata[kCGImagePropertyPixelWidth as String] = mistCG.width
+        metadata[kCGImagePropertyPixelHeight as String] = mistCG.height
+        if var exif = metadata[kCGImagePropertyExifDictionary as String] as? [String: Any] {
+            exif[kCGImagePropertyExifPixelXDimension as String] = mistCG.width
+            exif[kCGImagePropertyExifPixelYDimension as String] = mistCG.height
+            metadata[kCGImagePropertyExifDictionary as String] = exif
+        }
+        
+        // 3. 優先以原生 HEIF (UTType.heic) 封裝並寫入完整 EXIF 參數
+        let mutableData = NSMutableData()
+        let heicUTI = UTType.heic.identifier as CFString
+        if let destination = CGImageDestinationCreateWithData(mutableData as CFMutableData, heicUTI, 1, nil) {
+            CGImageDestinationAddImage(destination, mistCG, metadata as CFDictionary)
+            if CGImageDestinationFinalize(destination) {
+                return (mutableData as Data, mistImg)
+            }
+        }
+        
+        // 4. 若 HEIF 不可用則以 JPEG (UTType.jpeg) 封裝，同樣完整保留 EXIF
+        let jpegData = NSMutableData()
+        let jpegUTI = UTType.jpeg.identifier as CFString
+        if let destination = CGImageDestinationCreateWithData(jpegData as CFMutableData, jpegUTI, 1, nil) {
+            CGImageDestinationAddImage(destination, mistCG, metadata as CFDictionary)
+            if CGImageDestinationFinalize(destination) {
+                return (jpegData as Data, mistImg)
+            }
+        }
+        
+        return nil
     }
     
     static func uiOrientation(fromEXIF value: UInt32) -> UIImage.Orientation {

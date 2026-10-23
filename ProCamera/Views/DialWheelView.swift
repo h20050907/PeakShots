@@ -23,6 +23,7 @@ struct DialWheelView: View {
     // 連續浮點位置：拖曳時 1:1 無段平滑跟手，放開時自動吸附至整數刻度
     @State private var continuousIndex: CGFloat? = nil
     @State private var dragStartFloatIndex: CGFloat? = nil
+    @State private var lastContinuousFloat: CGFloat? = nil
     
     // 每個刻度的視覺高度間距與滑動靈敏度
     private let itemSpacing: CGFloat = 26.0
@@ -72,11 +73,11 @@ struct DialWheelView: View {
                     .fill(
                         LinearGradient(
                             stops: [
-                                .init(color: (topGlowColor ?? Color.black).opacity(topGlowColor != nil ? 0.20 : 0.92), location: 0.0),
-                                .init(color: (topGlowColor ?? Color(white: 0.16)).opacity(topGlowColor != nil ? 0.07 : 0.92), location: 0.28),
-                                .init(color: Color(white: 0.12).opacity(0.94), location: 0.50),
-                                .init(color: (bottomGlowColor ?? Color(white: 0.16)).opacity(bottomGlowColor != nil ? 0.07 : 0.92), location: 0.72),
-                                .init(color: (bottomGlowColor ?? Color.black).opacity(bottomGlowColor != nil ? 0.20 : 0.92), location: 1.0)
+                                .init(color: (topGlowColor ?? Color.black).opacity(topGlowColor != nil ? 0.20 : 0.94), location: 0.0),
+                                .init(color: (topGlowColor ?? Color(white: 0.16)).opacity(topGlowColor != nil ? 0.07 : 0.94), location: 0.28),
+                                .init(color: Color(white: 0.12).opacity(0.96), location: 0.50),
+                                .init(color: (bottomGlowColor ?? Color(white: 0.16)).opacity(bottomGlowColor != nil ? 0.07 : 0.94), location: 0.72),
+                                .init(color: (bottomGlowColor ?? Color.black).opacity(bottomGlowColor != nil ? 0.20 : 0.94), location: 1.0)
                             ],
                             startPoint: .top,
                             endPoint: .bottom
@@ -85,18 +86,39 @@ struct DialWheelView: View {
                     .overlay(
                         RoundedRectangle(cornerRadius: 13)
                             .stroke(
-                                LinearGradient(
+                                (topGlowColor != nil && bottomGlowColor != nil)
+                                ? AnyShapeStyle(LinearGradient(
                                     stops: [
-                                        .init(color: (topGlowColor ?? Color.white).opacity(topGlowColor != nil ? 0.50 : (dragStartFloatIndex != nil ? 0.55 : 0.16)), location: 0.0),
+                                        .init(color: topGlowColor!.opacity(0.65), location: 0.0),
                                         .init(color: Color.white.opacity(0.12), location: 0.50),
-                                        .init(color: (bottomGlowColor ?? Color.white).opacity(bottomGlowColor != nil ? 0.50 : (dragStartFloatIndex != nil ? 0.55 : 0.16)), location: 1.0)
+                                        .init(color: bottomGlowColor!.opacity(0.65), location: 1.0)
                                     ],
                                     startPoint: .top,
                                     endPoint: .bottom
-                                ),
-                                lineWidth: 1.0
+                                ))
+                                : AnyShapeStyle(dragStartFloatIndex != nil ? activeAccentColor.opacity(0.80) : Color.white.opacity(0.16)),
+                                lineWidth: dragStartFloatIndex != nil ? 1.2 : 1.0
                             )
+                            .shadow(color: (dragStartFloatIndex != nil && topGlowColor == nil) ? activeAccentColor.opacity(0.55) : Color.clear, radius: 8)
                     )
+                
+                // 拖曳調整時轉盤左右兩側高亮光暈效果 (EV/快門琥珀黃光，黑柔白光)
+                if topGlowColor == nil {
+                    HStack {
+                        RoundedRectangle(cornerRadius: 1.5)
+                            .fill(activeAccentColor)
+                            .frame(width: 2.2, height: wheelHeight * 0.44)
+                            .shadow(color: activeAccentColor.opacity(0.9), radius: 6, x: 1, y: 0)
+                        Spacer()
+                        RoundedRectangle(cornerRadius: 1.5)
+                            .fill(activeAccentColor)
+                            .frame(width: 2.2, height: wheelHeight * 0.44)
+                            .shadow(color: activeAccentColor.opacity(0.9), radius: 6, x: -1, y: 0)
+                    }
+                    .opacity(dragStartFloatIndex != nil ? 1.0 : 0.0)
+                    .animation(.easeInOut(duration: 0.16), value: dragStartFloatIndex != nil)
+                    .allowsHitTesting(false)
+                }
                 
                 // 中央指示窗與指針 (黑柔時往 100% 呈現呼吸柔焦光暈)
                 HStack(spacing: 0) {
@@ -153,40 +175,48 @@ struct DialWheelView: View {
                 .offset(y: centerCalculation)
                 .allowsHitTesting(false)
                 
-                // 上下邊緣光暈漸層與立體圓柱遮罩 (兩端呈現強烈的色彩漫射光暈)
+                // 上下邊緣光暈漸層與立體圓柱遮罩 (上下漸層變暗，3D 滾筒深度立體感)
                 VStack {
                     if let topGlow = topGlowColor {
                         LinearGradient(
-                            colors: [topGlow.opacity(0.34), topGlow.opacity(0.12), Color.clear],
+                            colors: [topGlow.opacity(0.40), topGlow.opacity(0.14), Color.clear],
                             startPoint: .top,
                             endPoint: .bottom
                         )
-                        .frame(height: 44)
+                        .frame(height: 48)
                     } else {
                         LinearGradient(
-                            colors: [Color.black.opacity(0.88), Color.clear],
+                            stops: [
+                                .init(color: Color.black.opacity(0.96), location: 0.0),
+                                .init(color: Color.black.opacity(0.72), location: 0.45),
+                                .init(color: Color.clear, location: 1.0)
+                            ],
                             startPoint: .top,
                             endPoint: .bottom
                         )
-                        .frame(height: 34)
+                        .frame(height: 54)
                     }
                     
                     Spacer()
                     
                     if let bottomGlow = bottomGlowColor {
                         LinearGradient(
-                            colors: [Color.clear, bottomGlow.opacity(0.12), bottomGlow.opacity(0.34)],
+                            colors: [Color.clear, bottomGlow.opacity(0.14), bottomGlow.opacity(0.40)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
-                        .frame(height: 44)
+                        .frame(height: 48)
                     } else {
                         LinearGradient(
-                            colors: [Color.clear, Color.black.opacity(0.88)],
+                            stops: [
+                                .init(color: Color.clear, location: 0.0),
+                                .init(color: Color.black.opacity(0.72), location: 0.55),
+                                .init(color: Color.black.opacity(0.96), location: 1.0)
+                            ],
                             startPoint: .top,
                             endPoint: .bottom
                         )
-                        .frame(height: 34)
+                        .frame(height: 54)
                     }
                 }
                 .allowsHitTesting(false)
@@ -209,7 +239,9 @@ struct DialWheelView: View {
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
                         if dragStartFloatIndex == nil {
-                            dragStartFloatIndex = continuousIndex ?? CGFloat(selectedIndex)
+                            let initial = continuousIndex ?? CGFloat(selectedIndex)
+                            dragStartFloatIndex = initial
+                            lastContinuousFloat = initial
                         }
                         guard let startFloat = dragStartFloatIndex else { return }
                         
@@ -229,12 +261,30 @@ struct DialWheelView: View {
                         }
                         
                         continuousIndex = clampedFloat
-                        onContinuousValue?(max(0, min(maxIdx, clampedFloat)))
+                        let currentVal = max(0, min(maxIdx, clampedFloat))
+                        onContinuousValue?(currentVal)
                         
-                        // 當跨過整數刻度時即時觸發機械震動與相機參數更新
-                        let nearestIdx = max(0, min(items.count - 1, Int(round(clampedFloat))))
+                        // 震動反饋：滑過每一個刻度線 (整數刻度) 時觸發機械段落震動
+                        if let prev = lastContinuousFloat {
+                            if currentVal > prev {
+                                let prevTick = Int(floor(prev))
+                                let currTick = Int(floor(currentVal))
+                                if currTick > prevTick {
+                                    HapticService.shared.tick()
+                                }
+                            } else if currentVal < prev {
+                                let prevTick = Int(ceil(prev))
+                                let currTick = Int(ceil(currentVal))
+                                if currTick < prevTick {
+                                    HapticService.shared.tick()
+                                }
+                            }
+                        }
+                        lastContinuousFloat = currentVal
+                        
+                        // 當跨過整數刻度時即時更新 selectedIndex (所有轉盤統一由上方連續跨度觸發震動反饋)
+                        let nearestIdx = max(0, min(items.count - 1, Int(round(currentVal))))
                         if nearestIdx != selectedIndex {
-                            HapticService.shared.tick()
                             selectedIndex = nearestIdx
                             onSelectionChanged?(nearestIdx)
                         }
@@ -242,6 +292,7 @@ struct DialWheelView: View {
                     .onEnded { value in
                         let startFloat = dragStartFloatIndex ?? CGFloat(selectedIndex)
                         dragStartFloatIndex = nil
+                        lastContinuousFloat = nil
                         
                         let totalDrag = hypot(value.translation.width, value.translation.height)
                         if totalDrag < 4.0 {

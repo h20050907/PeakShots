@@ -68,16 +68,16 @@ struct DialWheelView: View {
             }
             
             ZStack {
-                // 轉盤金屬感背景底色 (在色溫/色調模式下呈現鮮豔飽滿的色彩漸層)
+                // 轉盤金屬感背景底色 (中心深灰，兩端深邃純黑，營造實體 3D 金屬圓柱立體感)
                 RoundedRectangle(cornerRadius: 13)
                     .fill(
                         LinearGradient(
                             stops: [
-                                .init(color: (topGlowColor ?? Color.black).opacity(topGlowColor != nil ? 0.20 : 0.94), location: 0.0),
-                                .init(color: (topGlowColor ?? Color(white: 0.16)).opacity(topGlowColor != nil ? 0.07 : 0.94), location: 0.28),
+                                .init(color: (topGlowColor ?? Color.black).opacity(topGlowColor != nil ? 0.25 : 1.0), location: 0.0),
+                                .init(color: (topGlowColor ?? Color(white: 0.18)).opacity(topGlowColor != nil ? 0.08 : 0.95), location: 0.28),
                                 .init(color: Color(white: 0.12).opacity(0.96), location: 0.50),
-                                .init(color: (bottomGlowColor ?? Color(white: 0.16)).opacity(bottomGlowColor != nil ? 0.07 : 0.94), location: 0.72),
-                                .init(color: (bottomGlowColor ?? Color.black).opacity(bottomGlowColor != nil ? 0.20 : 0.94), location: 1.0)
+                                .init(color: (bottomGlowColor ?? Color(white: 0.18)).opacity(bottomGlowColor != nil ? 0.08 : 0.95), location: 0.72),
+                                .init(color: (bottomGlowColor ?? Color.black).opacity(bottomGlowColor != nil ? 0.25 : 1.0), location: 1.0)
                             ],
                             startPoint: .top,
                             endPoint: .bottom
@@ -96,29 +96,33 @@ struct DialWheelView: View {
                                     startPoint: .top,
                                     endPoint: .bottom
                                 ))
-                                : AnyShapeStyle(dragStartFloatIndex != nil ? activeAccentColor.opacity(0.80) : Color.white.opacity(0.16)),
-                                lineWidth: dragStartFloatIndex != nil ? 1.2 : 1.0
+                                : AnyShapeStyle(dragStartFloatIndex != nil ? activeAccentColor.opacity(0.85) : Color.white.opacity(0.16)),
+                                lineWidth: dragStartFloatIndex != nil ? 1.4 : 1.0
                             )
-                            .shadow(color: (dragStartFloatIndex != nil && topGlowColor == nil) ? activeAccentColor.opacity(0.45) : Color.clear, radius: 7)
+                            .shadow(color: (dragStartFloatIndex != nil && topGlowColor == nil) ? activeAccentColor.opacity(0.55) : Color.clear, radius: 8)
                     )
                 
-                // 中央指示窗與指針 (黑柔時往 100% 呈現呼吸柔焦光暈)
+                // 中央指示窗與指針 (左右兩側指針，拖曳時點亮明亮光暈：EV/快門為琥珀金光，黑柔為白光)
+                let isDragging = (dragStartFloatIndex != nil)
+                let activeGlow = max(selectedGlow, isDragging ? 0.90 : 0.0)
                 HStack(spacing: 0) {
                     Rectangle()
                         .fill(activeAccentColor)
                         .frame(width: isCompact ? 5 : 7, height: 2.2)
+                        .shadow(color: activeAccentColor.opacity(activeGlow * 0.9), radius: activeGlow * 6.0)
                     Spacer()
                     Rectangle()
                         .fill(activeAccentColor)
                         .frame(width: isCompact ? 5 : 7, height: 2.2)
+                        .shadow(color: activeAccentColor.opacity(activeGlow * 0.9), radius: activeGlow * 6.0)
                 }
                 .frame(height: itemSpacing)
-                .background(activeAccentColor.opacity(0.13))
+                .background(activeAccentColor.opacity(isDragging ? 0.22 : 0.13))
                 .overlay(
                     RoundedRectangle(cornerRadius: 4)
-                        .stroke(activeAccentColor.opacity(0.45), lineWidth: 0.8)
+                        .stroke(activeAccentColor.opacity(isDragging ? 0.70 : 0.45), lineWidth: isDragging ? 1.0 : 0.8)
                 )
-                .shadow(color: activeAccentColor.opacity(selectedGlow * 0.85), radius: selectedGlow * 7.0)
+                .shadow(color: activeAccentColor.opacity(activeGlow * 0.85), radius: activeGlow * 7.0)
                 
                 // 滾輪刻度列表
                 let centerCalculation = (CGFloat(items.count - 1) / 2.0 - activeFloatIndex) * itemSpacing
@@ -129,8 +133,8 @@ struct DialWheelView: View {
                         let isSelected = (idx == selectedIndex)
                         // 漸進式深度衰減：距離中心愈遠，刻度透明度與尺寸自然淡出至極暗，營造實體 3D 滾筒深度
                         let proximity = max(0.0, 1.0 - floatDist / 2.8)
-                        let textOpacity = isSelected ? 1.0 : max(0.04, 0.72 * pow(proximity, 1.25))
-                        let tickOpacity = isSelected ? 1.0 : max(0.03, 0.60 * pow(proximity, 1.25))
+                        let textOpacity = isSelected ? 1.0 : max(0.0, 0.72 * pow(proximity, 1.3))
+                        let tickOpacity = isSelected ? 1.0 : max(0.0, 0.60 * pow(proximity, 1.3))
                         let itemColor = secondaryColorForIndex?(idx) ?? (isSelected ? activeAccentColor : Color.white.opacity(tickOpacity))
                         let itemGlow = glowIntensityForIndex?(idx) ?? 0.0
                         
@@ -159,9 +163,26 @@ struct DialWheelView: View {
                 }
                 .offset(y: centerCalculation)
                 .allowsHitTesting(false)
+                // 核心關鍵遮罩：直接對滾動刻度套用上下 alpha 漸層，確保遠離中心的刻度與文字 100% 真正平滑淡出消失至深黑！
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0.0),
+                            .init(color: .black.opacity(0.12), location: 0.12),
+                            .init(color: .black.opacity(0.75), location: 0.28),
+                            .init(color: .black, location: 0.38),
+                            .init(color: .black, location: 0.62),
+                            .init(color: .black.opacity(0.75), location: 0.72),
+                            .init(color: .black.opacity(0.12), location: 0.88),
+                            .init(color: .clear, location: 1.0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
                 
-                // 上下邊緣光暈漸層與立體圓柱遮罩 (上下漸層變暗，3D 滾筒深度立體感)
-                let maskHeight = wheelHeight * 0.42
+                // 上下邊緣光暈漸層與立體圓柱深黑遮罩 (深黑漸層變暗，3D 滾筒深度立體感)
+                let maskHeight = wheelHeight * 0.40
                 VStack {
                     if let topGlow = topGlowColor {
                         LinearGradient(
@@ -173,9 +194,9 @@ struct DialWheelView: View {
                     } else {
                         LinearGradient(
                             stops: [
-                                .init(color: Color.black.opacity(0.98), location: 0.0),
-                                .init(color: Color.black.opacity(0.85), location: 0.35),
-                                .init(color: Color.black.opacity(0.35), location: 0.72),
+                                .init(color: Color.black, location: 0.0),
+                                .init(color: Color.black.opacity(0.85), location: 0.40),
+                                .init(color: Color.black.opacity(0.35), location: 0.75),
                                 .init(color: Color.clear, location: 1.0)
                             ],
                             startPoint: .top,
@@ -197,9 +218,9 @@ struct DialWheelView: View {
                         LinearGradient(
                             stops: [
                                 .init(color: Color.clear, location: 0.0),
-                                .init(color: Color.black.opacity(0.35), location: 0.28),
-                                .init(color: Color.black.opacity(0.85), location: 0.65),
-                                .init(color: Color.black.opacity(0.98), location: 1.0)
+                                .init(color: Color.black.opacity(0.35), location: 0.25),
+                                .init(color: Color.black.opacity(0.85), location: 0.60),
+                                .init(color: Color.black, location: 1.0)
                             ],
                             startPoint: .top,
                             endPoint: .bottom

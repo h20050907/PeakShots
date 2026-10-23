@@ -221,8 +221,8 @@ final class CameraManager: NSObject, ObservableObject {
     
     private(set) var opticalStops: Set<Int> = [13, 24, 48, 100, 120, 200]
     
-    // 實體相機控制鍵對應的焦段列表 (與右側按鈕完全一致)
-    private var hardwareFocalPresetMMs: [Int] = [13, 24, 28, 35, 48, 100, 200]
+    // 實體相機控制鍵對應的焦段列表 (順序：26mm Macro, 13, 24, 28, 35, 48, 100, 200)
+    private var hardwareFocalPresetMMs: [Int] = [26, 13, 24, 28, 35, 48, 100, 200]
     
     let session = AVCaptureSession()
     private let photoOutput = AVCapturePhotoOutput()
@@ -692,7 +692,7 @@ final class CameraManager: NSObject, ObservableObject {
         let t2xMM = tMM * 2
         
         self.opticalStops = [uwMM, wMM, w2xMM, tMM, t2xMM]
-        self.hardwareFocalPresetMMs = [uwMM, wMM, 28, 35, w2xMM, tMM, t2xMM]
+        self.hardwareFocalPresetMMs = [26, uwMM, wMM, 28, 35, w2xMM, tMM, t2xMM]
         
         let updatedPresets: [FocalPreset] = [
             FocalPreset(mm: uwMM,  label: "\(uwMM)",  isOptical: true),
@@ -1130,22 +1130,26 @@ final class CameraManager: NSObject, ObservableObject {
             session.removeControl(control)
         }
         
-        // 1. 焦段選擇器：在右側 7 個預設焦段 (13/24/28/35/48/100/200mm) 之間快速切換
-        let titles = hardwareFocalPresetMMs.map { "\($0)mm" }
+        // 1. 焦段選擇器：依序包含 26mm Macro, 13mm, 24mm, 28mm, 35mm, 48mm, 100mm, 200mm
+        let titles = hardwareFocalPresetMMs.enumerated().map { (idx, mm) in
+            (idx == 0 && mm == 26) ? "26mm Macro" : "\(mm)mm"
+        }
         let focalPicker = AVCaptureIndexPicker("Lens", symbolName: "camera.aperture", localizedIndexTitles: titles)
-        if let initialIdx = hardwareFocalPresetMMs.enumerated().min(by: { abs($0.element - currentFocalMM) < abs($1.element - currentFocalMM) })?.offset {
+        if self.isMacroMode || self.sessionIsMacroMode {
+            focalPicker.selectedIndex = 0
+        } else if let initialIdx = hardwareFocalPresetMMs.enumerated().dropFirst().min(by: { abs($0.element - currentFocalMM) < abs($1.element - currentFocalMM) })?.offset {
             focalPicker.selectedIndex = initialIdx
         }
         
         focalPicker.setActionQueue(sessionQueue) { [weak self] index in
             guard let self = self, index >= 0, index < self.hardwareFocalPresetMMs.count else { return }
             let targetMM = self.hardwareFocalPresetMMs[index]
+            let isTargetMacro = (index == 0 && targetMM == 26)
+            
             DispatchQueue.main.async {
                 let oldMM = self.currentFocalMM
                 self.selectedPresetMM = targetMM
-                if targetMM != 26 && self.isMacroMode {
-                    self.isMacroMode = false
-                }
+                self.isMacroMode = isTargetMacro
                 if oldMM != targetMM {
                     self.pendingFocalMM = targetMM
                     self.animateSteppedFocalLength(from: oldMM, to: targetMM)
@@ -1155,6 +1159,7 @@ final class CameraManager: NSObject, ObservableObject {
             let requestID = self.nextFocalRequestID()
             self.sessionQueue.async {
                 guard self.isLatestFocalRequest(requestID) else { return }
+                self.sessionIsMacroMode = isTargetMacro
                 self.setFocalLengthOnSessionQueue(mm: targetMM, smoothRamp: true, fromHardwareSlider: true)
             }
         }
@@ -1593,7 +1598,7 @@ final class CameraManager: NSObject, ObservableObject {
         if !fromHardwareSlider, let picker = focalLengthControlPicker {
             if self.sessionIsMacroMode && clampedMM == 26 {
                 if picker.selectedIndex != 0 { picker.selectedIndex = 0 }
-            } else if let closestIdx = hardwareFocalPresetMMs.enumerated().min(by: { abs($0.element - clampedMM) < abs($1.element - clampedMM) })?.offset {
+            } else if let closestIdx = hardwareFocalPresetMMs.enumerated().dropFirst().min(by: { abs($0.element - clampedMM) < abs($1.element - clampedMM) })?.offset {
                 if picker.selectedIndex != closestIdx {
                     picker.selectedIndex = closestIdx
                 }

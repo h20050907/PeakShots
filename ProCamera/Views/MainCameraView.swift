@@ -64,7 +64,7 @@ struct MainCameraView: View {
                     // 1. 左側核心控制欄 (全面鎖定 102pt 寬度)：
                     //    時間與電量 -> 直方圖 -> 快門/WB滾輪 (ZStack 零尺寸位移無縫切換) -> 快速按鈕列
                     // =====================================================
-                    VStack(spacing: 5) {
+                    VStack(spacing: 0) {
                         Spacer(minLength: 4)
                         
                         // (1) 時間與電量顯示 (一上一下垂直排列，位於直方圖正上方)
@@ -78,7 +78,10 @@ struct MainCameraView: View {
                                 isHighlightClipped: camera.isHighlightClipped,
                                 customWidth: 102
                             )
+                            .padding(.top, 5)
                         }
+                        
+                        Spacer(minLength: 6)
                         
                         // (3) 左側滾輪區 (ZStack 疊加，尺寸、位置與邊框 100% 絕對一致，模式切換零位移)：
                         // 標準模式下為快門速度滾輪 (SHUTTER)；
@@ -201,103 +204,109 @@ struct MainCameraView: View {
                         .frame(width: 102, height: 28.0 + leftWheelHeight)
                         .animation(.easeInOut(duration: 0.22), value: camera.isStyleMode)
                         
-                        // (4) 外層快速模式列 1：HEIF / ProRAW + 畫質模式 (STD / HI-RES) (放大按鈕)
-                        HStack(spacing: 5) {
-                            // HEIF / ProRAW 切換按鈕
-                            Button(action: {
-                                HapticService.shared.buttonTap()
-                                camera.isProRAWMode.toggle()
-                            }) {
-                                Text(camera.isProRAWMode ? "RAW" : "HEIF")
-                                    .font(.system(size: 11, weight: .heavy, design: .monospaced))
-                                    .foregroundColor(camera.isProRAWMode ? .black : .amberGold)
-                                    .frame(width: 48.5, height: 28)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 7)
-                                            .fill(camera.isProRAWMode ? Color.amberGold : Color(white: 0.13))
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 7)
-                                            .stroke(Color.amberGold, lineWidth: camera.isProRAWMode ? 1.2 : 0.9)
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                            
-                            // 畫質切換按鈕：STD (一般) ↔ HI-RES (超高畫素)
-                            Button(action: {
-                                if camera.isProRAWMode {
-                                    HapticService.shared.warning()
-                                    return
+                        // 轉盤與左下四顆按鈕之間提供充分呼吸間距，徹底解決擁擠誤觸問題
+                        Spacer(minLength: 16)
+                        
+                        // (4) 外層快速模式按鈕群 (左下 4 個按鈕：2x2 排列，沉底佈局)
+                        VStack(spacing: 5) {
+                            // 列 1：HEIF / ProRAW + 畫質模式 (STD / HI-RES) (放大按鈕)
+                            HStack(spacing: 5) {
+                                // HEIF / ProRAW 切換按鈕
+                                Button(action: {
+                                    HapticService.shared.buttonTap()
+                                    camera.isProRAWMode.toggle()
+                                }) {
+                                    Text(camera.isProRAWMode ? "RAW" : "HEIF")
+                                        .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                                        .foregroundColor(camera.isProRAWMode ? .black : .amberGold)
+                                        .frame(width: 48.5, height: 28)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 7)
+                                                .fill(camera.isProRAWMode ? Color.amberGold : Color(white: 0.13))
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 7)
+                                                .stroke(Color.amberGold, lineWidth: camera.isProRAWMode ? 1.2 : 0.9)
+                                        )
                                 }
-                                HapticService.shared.buttonTap()
-                                camera.photoQualityMode = (camera.photoQualityMode == .standard) ? .ultra48MP : .standard
-                            }) {
-                                let isHiRes = (camera.photoQualityMode == .ultra48MP) || camera.isProRAWMode
-                                Text(isHiRes ? "HI-RES" : "STD")
-                                    .font(.system(size: 10.5, weight: .heavy, design: .monospaced))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.8)
-                                    .foregroundColor(isHiRes ? .black : .amberGold)
-                                    .frame(width: 48.5, height: 28)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 7)
-                                            .fill(isHiRes ? Color.amberGold : Color(white: 0.13))
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 7)
-                                            .stroke(Color.amberGold, lineWidth: isHiRes ? 1.2 : 0.9)
-                                    )
+                                .buttonStyle(.plain)
+                                
+                                // 畫質切換按鈕：STD (一般) ↔ HI-RES (超高畫素)
+                                Button(action: {
+                                    if camera.isProRAWMode {
+                                        HapticService.shared.warning()
+                                        return
+                                    }
+                                    HapticService.shared.buttonTap()
+                                    camera.photoQualityMode = (camera.photoQualityMode == .standard) ? .ultra48MP : .standard
+                                }) {
+                                    let isHiRes = (camera.photoQualityMode == .ultra48MP) || camera.isProRAWMode
+                                    Text(isHiRes ? "HI-RES" : "STD")
+                                        .font(.system(size: 10.5, weight: .heavy, design: .monospaced))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.8)
+                                        .foregroundColor(isHiRes ? .black : .amberGold)
+                                        .frame(width: 48.5, height: 28)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 7)
+                                                .fill(isHiRes ? Color.amberGold : Color(white: 0.13))
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 7)
+                                                .stroke(Color.amberGold, lineWidth: isHiRes ? 1.2 : 0.9)
+                                        )
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
+                            
+                            // 列 2：AF-C / AF-S 對焦切換 (左) + 九宮格按鈕 (右) (放大按鈕)
+                            HStack(spacing: 5) {
+                                // 左：AF-C / AF-S 連續與單次對焦切換按鈕 (AF-C 為實心黃底黑字)
+                                Button(action: {
+                                    HapticService.shared.buttonTap()
+                                    camera.isContinuousAF.toggle()
+                                }) {
+                                    Text(camera.isContinuousAF ? "AF-C" : "AF-S")
+                                        .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                                        .foregroundColor(camera.isContinuousAF ? .black : .amberGold)
+                                        .frame(width: 48.5, height: 28)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 7)
+                                                .fill(camera.isContinuousAF ? Color.amberGold : Color(white: 0.13))
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 7)
+                                                .stroke(Color.amberGold, lineWidth: 1.1)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                                
+                                // 右：九宮格開關 (開啟時圖示與邊框皆為琥珀黃，具備平滑淡入淡出動畫)
+                                Button(action: {
+                                    HapticService.shared.buttonTap()
+                                    withAnimation(.easeInOut(duration: 0.25)) {
+                                        showGrid.toggle()
+                                    }
+                                }) {
+                                    Image(systemName: showGrid ? "squareshape.split.3x3" : "squareshape")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundColor(showGrid ? .amberGold : .white.opacity(0.55))
+                                        .frame(width: 48.5, height: 28)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 7)
+                                                .fill(showGrid ? Color.amberGold.opacity(0.14) : Color(white: 0.13))
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 7)
+                                                .stroke(showGrid ? Color.amberGold : Color.white.opacity(0.18),
+                                                        lineWidth: showGrid ? 1.2 : 0.9)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
                         
-                        // (5) 外層快速模式列 2：AF-C / AF-S 對焦切換 (左) + 九宮格按鈕 (右) (放大按鈕)
-                        HStack(spacing: 5) {
-                            // 左：AF-C / AF-S 連續與單次對焦切換按鈕 (AF-C 為實心黃底黑字)
-                            Button(action: {
-                                HapticService.shared.buttonTap()
-                                camera.isContinuousAF.toggle()
-                            }) {
-                                Text(camera.isContinuousAF ? "AF-C" : "AF-S")
-                                    .font(.system(size: 11, weight: .heavy, design: .monospaced))
-                                    .foregroundColor(camera.isContinuousAF ? .black : .amberGold)
-                                    .frame(width: 48.5, height: 28)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 7)
-                                            .fill(camera.isContinuousAF ? Color.amberGold : Color(white: 0.13))
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 7)
-                                            .stroke(Color.amberGold, lineWidth: 1.1)
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                            
-                            // 右：九宮格開關 (開啟時圖示與邊框皆為琥珀黃，具備平滑淡入淡出動畫)
-                            Button(action: {
-                                HapticService.shared.buttonTap()
-                                withAnimation(.easeInOut(duration: 0.25)) {
-                                    showGrid.toggle()
-                                }
-                            }) {
-                                Image(systemName: showGrid ? "squareshape.split.3x3" : "squareshape")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundColor(showGrid ? .amberGold : .white.opacity(0.55))
-                                    .frame(width: 48.5, height: 28)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 7)
-                                            .fill(showGrid ? Color.amberGold.opacity(0.14) : Color(white: 0.13))
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 7)
-                                            .stroke(showGrid ? Color.amberGold : Color.white.opacity(0.18),
-                                                    lineWidth: showGrid ? 1.2 : 0.9)
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        
-                        Spacer(minLength: 4)
+                        Spacer(minLength: 6)
                     }
                     .frame(width: 102)
                     .frame(maxHeight: fullHeight)
@@ -370,7 +379,7 @@ struct MainCameraView: View {
                                         }
                                     }) {
                                         HStack(spacing: 3) {
-                                            Text("EXP EV")
+                                            Text("EV")
                                                 .font(.system(size: 11, weight: .heavy, design: .monospaced))
                                                 .foregroundColor(.amberGold)
                                                 .tracking(1.0)

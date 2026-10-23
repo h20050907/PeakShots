@@ -232,20 +232,36 @@ struct CameraHUDOverlay: View {
                             .cornerRadius(3)
                         
                         // 白平衡狀態顯示：
-                        // 自動白平衡：顯示 "AWD"
-                        // 偏移調節模式：顯示絕對色溫數值 (例如 5400K，若有色調偏移則附帶顯示)
+                        // 自動白平衡：顯示 "AWB"
+                        // 偏移調節模式：顯示絕對色溫數值 (例如 5400K，色溫 bias 為藍/橘色，若有色調偏移則附帶顯示)
                         HStack(spacing: 2) {
                             if camera.isAutoWhiteBalance {
-                                Text("AWD")
+                                Text("AWB")
                                     .font(.system(size: 8.5, weight: .heavy, design: .monospaced))
                                     .foregroundColor(.white.opacity(0.85))
                             } else {
                                 Text("WB")
                                     .font(.system(size: 8.0, weight: .bold, design: .monospaced))
                                     .foregroundColor(.white.opacity(0.55))
+                                
+                                let kelvinColor: Color = {
+                                    if camera.relativeTempOffset < 0 {
+                                        return Color(red: 0.28, green: 0.76, blue: 1.0) // 藍色 (Cool Blue)
+                                    } else if camera.relativeTempOffset > 0 {
+                                        return Color(red: 1.0, green: 0.58, blue: 0.15) // 橘色 (Warm Orange)
+                                    } else {
+                                        return camera.isStyleMode ? .white : .amberGold
+                                    }
+                                }()
+                                
                                 Text("\(camera.currentWhiteBalanceKelvin)K")
                                     .font(.system(size: 10.0, weight: .bold, design: .monospaced))
-                                    .foregroundColor(camera.isStyleMode ? .white : .amberGold)
+                                    .foregroundColor(kelvinColor)
+                                    .shadow(
+                                        color: camera.relativeTempOffset < 0 ? Color(red: 0.1, green: 0.6, blue: 1.0).opacity(0.6) : (camera.relativeTempOffset > 0 ? Color(red: 1.0, green: 0.5, blue: 0.0).opacity(0.6) : Color.clear),
+                                        radius: 3
+                                    )
+                                
                                 if camera.currentWhiteBalanceTint != 0 {
                                     Text(String(format: "%+d", camera.currentWhiteBalanceTint))
                                         .font(.system(size: 8.5, weight: .bold, design: .monospaced))

@@ -1,5 +1,116 @@
 import SwiftUI
 
+/// 轉盤金屬底板組件 (常駐顯示，切換模式時不重繪或閃爍)
+struct ExposureDialWheelBase: View {
+    var width: CGFloat = 100.0
+    var height: CGFloat = 178.0
+    var topGlowColor: Color? = nil
+    var bottomGlowColor: Color? = nil
+    var isDragging: Bool = false
+    var accentColor: Color = .amberGold
+    
+    var body: some View {
+        RoundedRectangle(cornerRadius: 13)
+            .fill(
+                LinearGradient(
+                    stops: [
+                        .init(color: (topGlowColor ?? Color.black).opacity(topGlowColor != nil ? 0.25 : 0.85), location: 0.0),
+                        .init(color: (topGlowColor ?? Color(white: 0.18)).opacity(topGlowColor != nil ? 0.08 : 0.95), location: 0.26),
+                        .init(color: Color(white: 0.12).opacity(0.96), location: 0.50),
+                        .init(color: (bottomGlowColor ?? Color(white: 0.18)).opacity(bottomGlowColor != nil ? 0.08 : 0.95), location: 0.74),
+                        .init(color: (bottomGlowColor ?? Color.black).opacity(bottomGlowColor != nil ? 0.25 : 0.85), location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            .transaction { $0.animation = nil }
+            .overlay(
+                RoundedRectangle(cornerRadius: 13)
+                    .stroke(
+                        (topGlowColor != nil && bottomGlowColor != nil)
+                        ? AnyShapeStyle(LinearGradient(
+                            stops: [
+                                .init(color: topGlowColor!.opacity(0.65), location: 0.0),
+                                .init(color: Color.white.opacity(0.12), location: 0.50),
+                                .init(color: bottomGlowColor!.opacity(0.65), location: 1.0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ))
+                        : AnyShapeStyle(isDragging ? accentColor.opacity(0.85) : Color.white.opacity(0.16)),
+                        lineWidth: isDragging ? 1.4 : 1.0
+                    )
+                    .shadow(color: (isDragging && topGlowColor == nil) ? accentColor.opacity(0.55) : Color.clear, radius: 8)
+            )
+            .frame(width: width, height: height)
+            .clipShape(RoundedRectangle(cornerRadius: 13))
+            .transaction { $0.animation = nil }
+    }
+}
+
+/// 轉盤頂底深黑遮罩組件 (常駐顯示，切換模式時不閃爍不重開)
+struct ExposureDialWheelOverlay: View {
+    var width: CGFloat = 100.0
+    var height: CGFloat = 178.0
+    var topGlowColor: Color? = nil
+    var bottomGlowColor: Color? = nil
+    
+    var body: some View {
+        let maskHeight = height * 0.42
+        VStack {
+            if let topGlow = topGlowColor {
+                LinearGradient(
+                    colors: [topGlow.opacity(0.40), topGlow.opacity(0.14), Color.clear],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 48)
+            } else {
+                LinearGradient(
+                    stops: [
+                        .init(color: Color.black.opacity(0.85), location: 0.0),
+                        .init(color: Color.black.opacity(0.68), location: 0.22),
+                        .init(color: Color.black.opacity(0.35), location: 0.52),
+                        .init(color: Color.black.opacity(0.10), location: 0.80),
+                        .init(color: Color.clear, location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: maskHeight)
+            }
+            
+            Spacer()
+            
+            if let bottomGlow = bottomGlowColor {
+                LinearGradient(
+                    colors: [Color.clear, bottomGlow.opacity(0.14), bottomGlow.opacity(0.40)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 48)
+            } else {
+                LinearGradient(
+                    stops: [
+                        .init(color: Color.clear, location: 0.0),
+                        .init(color: Color.black.opacity(0.10), location: 0.20),
+                        .init(color: Color.black.opacity(0.35), location: 0.48),
+                        .init(color: Color.black.opacity(0.68), location: 0.78),
+                        .init(color: Color.black.opacity(0.85), location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: maskHeight)
+            }
+        }
+        .frame(width: width, height: height)
+        .allowsHitTesting(false)
+        .transaction { $0.animation = nil }
+    }
+}
+
 /// 專業機械刻度轉盤組件 (120Hz 連續無段跟手阻尼 + 慣性滑動 + 刻度微震動)
 struct ExposureDialWheelView: View {
     let title: String
@@ -10,6 +121,8 @@ struct ExposureDialWheelView: View {
     var customWidth: CGFloat? = nil
     var showTitle: Bool = true
     var accentColor: Color = .amberGold
+    // 是否隱藏底板與頂層遮罩 (在 EV 與 MIST 共用時由外層常駐渲染，避免模式切換時遮罩重開)
+    var isChromeHidden: Bool = false
     var secondaryColorForIndex: ((Int) -> Color)? = nil
     var topGlowColor: Color? = nil
     var bottomGlowColor: Color? = nil
@@ -35,6 +148,8 @@ struct ExposureDialWheelView: View {
         let finalWidth = customWidth ?? 100.0
         let activeAccentColor = secondaryColorForIndex?(selectedIndex) ?? accentColor
         let selectedGlow = glowIntensityForIndex?(selectedIndex) ?? 0.0
+        let isDragging = (dragStartFloatIndex != nil)
+        let activeGlow = max(selectedGlow, isDragging ? 0.90 : 0.0)
         
         VStack(spacing: 2) {
             // 轉盤名稱標題 (點擊標題可快速歸零至預設檔位：AUTO 或 0.0 EV / 0% MIST)
@@ -68,44 +183,19 @@ struct ExposureDialWheelView: View {
             }
             
             ZStack {
-                // 轉盤金屬感背景底色 (中心深灰，兩端深邃純黑，營造實體 3D 金屬圓柱立體感)
-                RoundedRectangle(cornerRadius: 13)
-                    .fill(
-                        LinearGradient(
-                            stops: [
-                                .init(color: (topGlowColor ?? Color.black).opacity(topGlowColor != nil ? 0.25 : 0.90), location: 0.0),
-                                .init(color: (topGlowColor ?? Color(white: 0.18)).opacity(topGlowColor != nil ? 0.08 : 0.95), location: 0.26),
-                                .init(color: Color(white: 0.12).opacity(0.96), location: 0.50),
-                                .init(color: (bottomGlowColor ?? Color(white: 0.18)).opacity(bottomGlowColor != nil ? 0.08 : 0.95), location: 0.74),
-                                .init(color: (bottomGlowColor ?? Color.black).opacity(bottomGlowColor != nil ? 0.25 : 0.90), location: 1.0)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
+                // 轉盤金屬感背景底色 (可由外層常駐渲染)
+                if !isChromeHidden {
+                    ExposureDialWheelBase(
+                        width: finalWidth,
+                        height: wheelHeight,
+                        topGlowColor: topGlowColor,
+                        bottomGlowColor: bottomGlowColor,
+                        isDragging: isDragging,
+                        accentColor: activeAccentColor
                     )
-                    .transaction { $0.animation = nil }
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 13)
-                            .stroke(
-                                (topGlowColor != nil && bottomGlowColor != nil)
-                                ? AnyShapeStyle(LinearGradient(
-                                    stops: [
-                                        .init(color: topGlowColor!.opacity(0.65), location: 0.0),
-                                        .init(color: Color.white.opacity(0.12), location: 0.50),
-                                        .init(color: bottomGlowColor!.opacity(0.65), location: 1.0)
-                                    ],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                ))
-                                : AnyShapeStyle(dragStartFloatIndex != nil ? activeAccentColor.opacity(0.85) : Color.white.opacity(0.16)),
-                                lineWidth: dragStartFloatIndex != nil ? 1.4 : 1.0
-                            )
-                            .shadow(color: (dragStartFloatIndex != nil && topGlowColor == nil) ? activeAccentColor.opacity(0.55) : Color.clear, radius: 8)
-                    )
+                }
                 
                 // 中央指示窗與指針 (左右兩側指針，拖曳時點亮明亮光暈：EV/快門為琥珀金光，黑柔為白光)
-                let isDragging = (dragStartFloatIndex != nil)
-                let activeGlow = max(selectedGlow, isDragging ? 0.90 : 0.0)
                 HStack(spacing: 0) {
                     Rectangle()
                         .fill(activeAccentColor)
@@ -185,58 +275,15 @@ struct ExposureDialWheelView: View {
                     .transaction { $0.animation = nil }
                 )
                 
-                // 上下邊緣寬漸層深黑遮罩 (深黑 90%，過渡區加寬至 42%，切換模式時鎖定不亂跳)
-                let maskHeight = wheelHeight * 0.42
-                VStack {
-                    if let topGlow = topGlowColor {
-                        LinearGradient(
-                            colors: [topGlow.opacity(0.40), topGlow.opacity(0.14), Color.clear],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        .frame(height: 48)
-                    } else {
-                        LinearGradient(
-                            stops: [
-                                .init(color: Color.black.opacity(0.90), location: 0.0),
-                                .init(color: Color.black.opacity(0.68), location: 0.22),
-                                .init(color: Color.black.opacity(0.35), location: 0.52),
-                                .init(color: Color.black.opacity(0.10), location: 0.80),
-                                .init(color: Color.clear, location: 1.0)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        .frame(height: maskHeight)
-                    }
-                    
-                    Spacer()
-                    
-                    if let bottomGlow = bottomGlowColor {
-                        LinearGradient(
-                            colors: [Color.clear, bottomGlow.opacity(0.14), bottomGlow.opacity(0.40)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        .frame(height: 48)
-                    } else {
-                        LinearGradient(
-                            stops: [
-                                .init(color: Color.clear, location: 0.0),
-                                .init(color: Color.black.opacity(0.10), location: 0.20),
-                                .init(color: Color.black.opacity(0.35), location: 0.48),
-                                .init(color: Color.black.opacity(0.68), location: 0.78),
-                                .init(color: Color.black.opacity(0.90), location: 1.0)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        .frame(height: maskHeight)
-                    }
+                // 上下邊緣寬漸層深黑遮罩 (可由外層常駐渲染)
+                if !isChromeHidden {
+                    ExposureDialWheelOverlay(
+                        width: finalWidth,
+                        height: wheelHeight,
+                        topGlowColor: topGlowColor,
+                        bottomGlowColor: bottomGlowColor
+                    )
                 }
-                .frame(width: finalWidth, height: wheelHeight)
-                .allowsHitTesting(false)
-                .transaction { $0.animation = nil }
             }
             .frame(width: finalWidth, height: wheelHeight)
             .clipShape(RoundedRectangle(cornerRadius: 13))

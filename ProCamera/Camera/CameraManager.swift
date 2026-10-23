@@ -94,21 +94,24 @@ final class CameraManager: NSObject, ObservableObject {
     }
     
     // 1. 白平衡 (White Balance)
-    // 相對色溫檔位：簡明短數字，無冗長尾綴
+    // 相對色溫檔位：簡明短數字，無冗長尾綴 (-2000 ... ±0 ... +2000，範圍加倍至 ±2000K)
     static let relativeTempSteps: [Int] = [
-        -1000, -800, -600, -400, -200, 0, 200, 400, 600, 800, 1000
+        -2000, -1800, -1600, -1400, -1200, -1000, -800, -600, -400, -200, 0, 200, 400, 600, 800, 1000, 1200, 1400, 1600, 1800, 2000
     ]
+    // 相對色調檔位 (-40 ... ±0 ... +40，範圍加倍至 ±40)
     static let relativeTintSteps: [Int] = [
-        -20, -15, -10, -5, 0, 5, 10, 15, 20
+        -40, -35, -30, -25, -20, -15, -10, -5, 0, 5, 10, 15, 20, 25, 30, 35, 40
     ]
+    static let defaultTempIndex: Int = relativeTempSteps.firstIndex(of: 0) ?? 10
+    static let defaultTintIndex: Int = relativeTintSteps.firstIndex(of: 0) ?? 8
     
     @Published var isAutoWhiteBalance: Bool = true
     @Published var currentWhiteBalanceKelvin: Int = 5200 // 絕對色溫 (例如 5200K)
     @Published var currentWhiteBalanceTint: Int = 0      // 絕對色調 (例如 +4)
     @Published var relativeTempOffset: Int = 0           // 相對色溫偏移 (例如 +200, -400, 0)
     @Published var relativeTintOffset: Int = 0           // 相對色調偏移 (例如 +5, -10, 0)
-    @Published var relativeTempIndex: Int = 5            // 對應 relativeTempSteps (預設 0 的 index = 5)
-    @Published var relativeTintIndex: Int = 4            // 對應 relativeTintSteps (預設 0 的 index = 4)
+    @Published var relativeTempIndex: Int = CameraManager.defaultTempIndex // 對應 relativeTempSteps (預設 0 的 index = 10)
+    @Published var relativeTintIndex: Int = CameraManager.defaultTintIndex // 對應 relativeTintSteps (預設 0 的 index = 8)
     
     // 2. 黑柔濾鏡 (Black Mist Diffusion)
     @Published var blackMistIntensity: Int = 0           // 0..100 (%)
@@ -1960,8 +1963,8 @@ final class CameraManager: NSObject, ObservableObject {
     func resetWhiteBalanceToAuto() {
         self.relativeTempOffset = 0
         self.relativeTintOffset = 0
-        self.relativeTempIndex = 5
-        self.relativeTintIndex = 4
+        self.relativeTempIndex = CameraManager.defaultTempIndex
+        self.relativeTintIndex = CameraManager.defaultTintIndex
         self.updateWhiteBalanceMode()
     }
     

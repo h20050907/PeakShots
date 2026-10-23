@@ -167,7 +167,7 @@ struct MainCameraView: View {
                                         title: "",
                                         items: relativeTempItems,
                                         selectedIndex: $camera.relativeTempIndex,
-                                        defaultIndex: 5,
+                                        defaultIndex: CameraManager.defaultTempIndex,
                                         wheelHeight: leftWheelHeight,
                                         customWidth: 49.5,
                                         showTitle: false,
@@ -185,7 +185,7 @@ struct MainCameraView: View {
                                         title: "",
                                         items: relativeTintItems,
                                         selectedIndex: $camera.relativeTintIndex,
-                                        defaultIndex: 4,
+                                        defaultIndex: CameraManager.defaultTintIndex,
                                         wheelHeight: leftWheelHeight,
                                         customWidth: 49.5,
                                         showTitle: false,
@@ -365,109 +365,121 @@ struct MainCameraView: View {
                     // =====================================================
                     HStack(alignment: .center, spacing: 10) {
                         // 曝光補償滾輪 (EXP EV) / 黑柔濾鏡滾輪 (MIST)
-                        VStack {
+                        VStack(spacing: 2) {
                             Spacer(minLength: 0)
                             
+                            // 頂部標題歸零按鈕 (EV ↔ MIST 標題無縫交叉淡入淡出)
                             ZStack {
-                                // [標準模式] 曝光補償滾輪 (EV)
-                                VStack(spacing: 2) {
-                                    Button(action: {
-                                        if evIndex != 9 {
-                                            HapticService.shared.opticalDetent()
-                                            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                                                evIndex = 9
-                                                camera.setExposureCompensation(ev: 0.0)
-                                            }
+                                // [標準模式] 曝光補償標題歸零按鈕 (EV)
+                                Button(action: {
+                                    if evIndex != 9 {
+                                        HapticService.shared.opticalDetent()
+                                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                                            evIndex = 9
+                                            camera.setExposureCompensation(ev: 0.0)
                                         }
-                                    }) {
-                                        HStack(spacing: 3) {
-                                            Text("EV")
-                                                .font(.system(size: 11, weight: .heavy, design: .monospaced))
-                                                .foregroundColor(.amberGold)
-                                                .tracking(1.0)
-                                            if evIndex != 9 {
-                                                Image(systemName: "arrow.counterclockwise")
-                                                    .font(.system(size: 8.5, weight: .bold))
-                                                    .foregroundColor(.amberGold.opacity(0.85))
-                                            }
-                                        }
-                                        .frame(width: 102, height: 15)
-                                        .contentShape(Rectangle())
                                     }
-                                    .buttonStyle(.plain)
-                                    
-                                    ExposureDialWheelView(
-                                        title: "",
-                                        items: evValues.map { String(format: "%+.1f", $0) },
-                                        selectedIndex: $evIndex,
-                                        defaultIndex: 9,
-                                        wheelHeight: 174.0,
-                                        customWidth: 102,
-                                        showTitle: false,
-                                        accentColor: .amberGold,
-                                        onSelectionChanged: { newIdx in
-                                            let bias = evValues[newIdx]
-                                            camera.setExposureCompensation(ev: bias)
+                                }) {
+                                    HStack(spacing: 3) {
+                                        Text("EV")
+                                            .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                                            .foregroundColor(.amberGold)
+                                            .tracking(1.0)
+                                        if evIndex != 9 {
+                                            Image(systemName: "arrow.counterclockwise")
+                                                .font(.system(size: 8.5, weight: .bold))
+                                                .foregroundColor(.amberGold.opacity(0.85))
                                         }
-                                    )
+                                    }
+                                    .frame(width: 102, height: 15)
+                                    .contentShape(Rectangle())
                                 }
-                                .id("normal_ev_container")
-                                .frame(width: 102, height: 191.0)
+                                .buttonStyle(.plain)
                                 .opacity(camera.isStyleMode ? 0.0 : 1.0)
                                 .allowsHitTesting(!camera.isStyleMode)
                                 
-                                // [風格模式] 黑柔調節 (MIST) (尺寸與 EV 轉盤 100% 絕對一致)
-                                VStack(spacing: 2) {
-                                    Button(action: {
-                                        if camera.blackMistIntensity != 0 {
-                                            HapticService.shared.opticalDetent()
-                                            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                                                camera.resetBlackMist()
-                                            }
+                                // [風格模式] 黑柔調節標題歸零按鈕 (MIST)
+                                Button(action: {
+                                    if camera.blackMistIntensity != 0 {
+                                        HapticService.shared.opticalDetent()
+                                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                                            camera.resetBlackMist()
                                         }
-                                    }) {
-                                        HStack(spacing: 3) {
-                                            Text(camera.blackMistIntensity == 0 ? "MIST" : "MIST \(camera.blackMistIntensity)%")
-                                                .font(.system(size: 11, weight: .heavy, design: .monospaced))
-                                                .foregroundColor(.white)
-                                                .tracking(1.0)
-                                            if camera.blackMistIntensity != 0 {
-                                                Image(systemName: "arrow.counterclockwise")
-                                                    .font(.system(size: 8.5, weight: .bold))
-                                                    .foregroundColor(.white.opacity(0.85))
-                                            }
-                                        }
-                                        .frame(width: 102, height: 15)
-                                        .contentShape(Rectangle())
                                     }
-                                    .buttonStyle(.plain)
-                                    
-                                    ExposureDialWheelView(
-                                        title: "",
-                                        items: blackMistItems,
-                                        selectedIndex: $camera.blackMistIndex,
-                                        defaultIndex: 0,
-                                        wheelHeight: 174.0,
-                                        customWidth: 102,
-                                        showTitle: false,
-                                        accentColor: .white,
-                                        glowIntensityForIndex: { idx in
-                                            CGFloat(idx) / 10.0
-                                        },
-                                        isContinuous: true,
-                                        onContinuousValue: { v in
-                                            camera.setBlackMistLevel(v)
-                                        },
-                                        externalValue: CGFloat(camera.blackMistIntensity) / 10.0,
-                                        dragSensitivity: 13.0
-                                    )
+                                }) {
+                                    HStack(spacing: 3) {
+                                        Text(camera.blackMistIntensity == 0 ? "MIST" : "MIST \(camera.blackMistIntensity)%")
+                                            .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                                            .foregroundColor(.white)
+                                            .tracking(1.0)
+                                        if camera.blackMistIntensity != 0 {
+                                            Image(systemName: "arrow.counterclockwise")
+                                                .font(.system(size: 8.5, weight: .bold))
+                                                .foregroundColor(.white.opacity(0.85))
+                                        }
+                                    }
+                                    .frame(width: 102, height: 15)
+                                    .contentShape(Rectangle())
                                 }
-                                .id("style_mist_container")
-                                .frame(width: 102, height: 191.0)
+                                .buttonStyle(.plain)
                                 .opacity(camera.isStyleMode ? 1.0 : 0.0)
                                 .allowsHitTesting(camera.isStyleMode)
                             }
-                            .frame(width: 102, height: 191.0)
+                            .frame(width: 102, height: 15)
+                            
+                            // 轉盤主體區域 (常駐底板與常駐遮罩，模式切換時遮罩與底板絕對不跳動、不重繪、不消失重開)
+                            ZStack {
+                                // 1. 常駐底板 (EV 與 MIST 100% 統一，常態顯示不重開)
+                                ExposureDialWheelBase(width: 102, height: 174.0)
+                                
+                                // 2. EV 刻度滾輪內容
+                                ExposureDialWheelView(
+                                    title: "",
+                                    items: evValues.map { String(format: "%+.1f", $0) },
+                                    selectedIndex: $evIndex,
+                                    defaultIndex: 9,
+                                    wheelHeight: 174.0,
+                                    customWidth: 102,
+                                    showTitle: false,
+                                    accentColor: .amberGold,
+                                    isChromeHidden: true,
+                                    onSelectionChanged: { newIdx in
+                                        let bias = evValues[newIdx]
+                                        camera.setExposureCompensation(ev: bias)
+                                    }
+                                )
+                                .opacity(camera.isStyleMode ? 0.0 : 1.0)
+                                .allowsHitTesting(!camera.isStyleMode)
+                                
+                                // 3. MIST 刻度滾輪內容
+                                ExposureDialWheelView(
+                                    title: "",
+                                    items: blackMistItems,
+                                    selectedIndex: $camera.blackMistIndex,
+                                    defaultIndex: 0,
+                                    wheelHeight: 174.0,
+                                    customWidth: 102,
+                                    showTitle: false,
+                                    accentColor: .white,
+                                    isChromeHidden: true,
+                                    glowIntensityForIndex: { idx in
+                                        CGFloat(idx) / 10.0
+                                    },
+                                    isContinuous: true,
+                                    onContinuousValue: { v in
+                                        camera.setBlackMistLevel(v)
+                                    },
+                                    externalValue: CGFloat(camera.blackMistIntensity) / 10.0,
+                                    dragSensitivity: 13.0
+                                )
+                                .opacity(camera.isStyleMode ? 1.0 : 0.0)
+                                .allowsHitTesting(camera.isStyleMode)
+                                
+                                // 4. 常駐頂層遮罩 (在刻度滾輪之上常駐顯示，切換時絕對不閃爍、不消失重開)
+                                ExposureDialWheelOverlay(width: 102, height: 174.0)
+                                    .allowsHitTesting(false)
+                            }
+                            .frame(width: 102, height: 174.0)
                             .animation(.easeInOut(duration: 0.22), value: camera.isStyleMode)
                             
                             Spacer(minLength: 0)

@@ -439,7 +439,7 @@ struct MainCameraView: View {
                                     }
                                     .buttonStyle(.plain)
                                     
-                                    DialWheelView(
+                                    ExposureDialWheelView(
                                         title: "",
                                         items: blackMistItems,
                                         selectedIndex: $camera.blackMistIndex,

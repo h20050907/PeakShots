@@ -162,21 +162,21 @@ struct ExposureDialWheelView: View {
                     )
                 }
                 
-                // 轉盤左右兩側高亮細線 (手指觸碰時左右細線發光淡入淡出，頂部與底部不亮，保留通透開口)
+                // 轉盤左右兩側極細微光線 (手指觸碰時精緻淡入淡出，極致纖細不刺眼，頂部與底部保持深黑開口)
                 HStack {
                     Rectangle()
-                        .fill(activeAccentColor)
-                        .frame(width: 1.2)
-                        .shadow(color: activeAccentColor.opacity(0.70), radius: 5)
+                        .fill(activeAccentColor.opacity(0.65))
+                        .frame(width: 0.75)
+                        .shadow(color: activeAccentColor.opacity(0.35), radius: 2.5)
                     Spacer()
                     Rectangle()
-                        .fill(activeAccentColor)
-                        .frame(width: 1.2)
-                        .shadow(color: activeAccentColor.opacity(0.70), radius: 5)
+                        .fill(activeAccentColor.opacity(0.65))
+                        .frame(width: 0.75)
+                        .shadow(color: activeAccentColor.opacity(0.35), radius: 2.5)
                 }
                 .frame(width: finalWidth, height: wheelHeight)
                 .clipShape(RoundedRectangle(cornerRadius: 13))
-                .opacity(isTouched ? 0.90 : 0.0)
+                .opacity(isTouched ? 0.75 : 0.0)
                 .animation(.easeInOut(duration: 0.22), value: isTouched)
                 .allowsHitTesting(false)
                 

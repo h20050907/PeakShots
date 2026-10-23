@@ -130,6 +130,7 @@ struct MainCameraView: View {
                                     }
                                 )
                             }
+                            .id("normal_shutter_container")
                             .frame(width: 102, height: 17.0 + leftWheelHeight)
                             .opacity(camera.isStyleMode ? 0.0 : 1.0)
                             .allowsHitTesting(!camera.isStyleMode)
@@ -199,6 +200,7 @@ struct MainCameraView: View {
                                 }
                                 .frame(width: 102)
                             }
+                            .id("style_wb_container")
                             .frame(width: 102, height: 17.0 + leftWheelHeight)
                             .opacity(camera.isStyleMode ? 1.0 : 0.0)
                             .allowsHitTesting(camera.isStyleMode)
@@ -409,6 +411,7 @@ struct MainCameraView: View {
                                         }
                                     )
                                 }
+                                .id("normal_ev_container")
                                 .frame(width: 102, height: 191.0)
                                 .opacity(camera.isStyleMode ? 0.0 : 1.0)
                                 .allowsHitTesting(!camera.isStyleMode)
@@ -459,6 +462,7 @@ struct MainCameraView: View {
                                         dragSensitivity: 13.0
                                     )
                                 }
+                                .id("style_mist_container")
                                 .frame(width: 102, height: 191.0)
                                 .opacity(camera.isStyleMode ? 1.0 : 0.0)
                                 .allowsHitTesting(camera.isStyleMode)

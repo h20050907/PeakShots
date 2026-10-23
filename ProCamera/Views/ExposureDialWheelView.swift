@@ -73,16 +73,17 @@ struct ExposureDialWheelView: View {
                     .fill(
                         LinearGradient(
                             stops: [
-                                .init(color: (topGlowColor ?? Color.black).opacity(topGlowColor != nil ? 0.25 : 0.95), location: 0.0),
+                                .init(color: (topGlowColor ?? Color.black).opacity(topGlowColor != nil ? 0.25 : 0.90), location: 0.0),
                                 .init(color: (topGlowColor ?? Color(white: 0.18)).opacity(topGlowColor != nil ? 0.08 : 0.95), location: 0.26),
                                 .init(color: Color(white: 0.12).opacity(0.96), location: 0.50),
                                 .init(color: (bottomGlowColor ?? Color(white: 0.18)).opacity(bottomGlowColor != nil ? 0.08 : 0.95), location: 0.74),
-                                .init(color: (bottomGlowColor ?? Color.black).opacity(bottomGlowColor != nil ? 0.25 : 0.95), location: 1.0)
+                                .init(color: (bottomGlowColor ?? Color.black).opacity(bottomGlowColor != nil ? 0.25 : 0.90), location: 1.0)
                             ],
                             startPoint: .top,
                             endPoint: .bottom
                         )
                     )
+                    .transaction { $0.animation = nil }
                     .overlay(
                         RoundedRectangle(cornerRadius: 13)
                             .stroke(
@@ -163,26 +164,29 @@ struct ExposureDialWheelView: View {
                 }
                 .offset(y: centerCalculation)
                 .allowsHitTesting(false)
-                // 核心關鍵遮罩：平滑寬廣的上下淡出遮罩
+                // 核心關鍵遮罩：平滑寬廣的上下淡出遮罩 (切換模式時鎖定不亂跳)
                 .mask(
                     LinearGradient(
                         stops: [
                             .init(color: .clear, location: 0.0),
-                            .init(color: .black.opacity(0.25), location: 0.06),
-                            .init(color: .black.opacity(0.75), location: 0.18),
-                            .init(color: .black, location: 0.30),
-                            .init(color: .black, location: 0.70),
-                            .init(color: .black.opacity(0.75), location: 0.82),
-                            .init(color: .black.opacity(0.25), location: 0.94),
+                            .init(color: .black.opacity(0.20), location: 0.08),
+                            .init(color: .black.opacity(0.65), location: 0.20),
+                            .init(color: .black.opacity(0.92), location: 0.32),
+                            .init(color: .black, location: 0.38),
+                            .init(color: .black, location: 0.62),
+                            .init(color: .black.opacity(0.92), location: 0.68),
+                            .init(color: .black.opacity(0.65), location: 0.80),
+                            .init(color: .black.opacity(0.20), location: 0.92),
                             .init(color: .clear, location: 1.0)
                         ],
                         startPoint: .top,
                         endPoint: .bottom
                     )
+                    .transaction { $0.animation = nil }
                 )
                 
-                // 上下邊緣寬漸層深黑遮罩 (深黑充足且寬度加寬，3D 滾筒深度立體感)
-                let maskHeight = wheelHeight * 0.35
+                // 上下邊緣寬漸層深黑遮罩 (深黑 90%，過渡區加寬至 42%，切換模式時鎖定不亂跳)
+                let maskHeight = wheelHeight * 0.42
                 VStack {
                     if let topGlow = topGlowColor {
                         LinearGradient(
@@ -194,9 +198,10 @@ struct ExposureDialWheelView: View {
                     } else {
                         LinearGradient(
                             stops: [
-                                .init(color: Color.black.opacity(0.85), location: 0.0),
-                                .init(color: Color.black.opacity(0.55), location: 0.30),
-                                .init(color: Color.black.opacity(0.18), location: 0.70),
+                                .init(color: Color.black.opacity(0.90), location: 0.0),
+                                .init(color: Color.black.opacity(0.68), location: 0.22),
+                                .init(color: Color.black.opacity(0.35), location: 0.52),
+                                .init(color: Color.black.opacity(0.10), location: 0.80),
                                 .init(color: Color.clear, location: 1.0)
                             ],
                             startPoint: .top,
@@ -218,9 +223,10 @@ struct ExposureDialWheelView: View {
                         LinearGradient(
                             stops: [
                                 .init(color: Color.clear, location: 0.0),
-                                .init(color: Color.black.opacity(0.18), location: 0.30),
-                                .init(color: Color.black.opacity(0.55), location: 0.70),
-                                .init(color: Color.black.opacity(0.85), location: 1.0)
+                                .init(color: Color.black.opacity(0.10), location: 0.20),
+                                .init(color: Color.black.opacity(0.35), location: 0.48),
+                                .init(color: Color.black.opacity(0.68), location: 0.78),
+                                .init(color: Color.black.opacity(0.90), location: 1.0)
                             ],
                             startPoint: .top,
                             endPoint: .bottom
@@ -230,6 +236,7 @@ struct ExposureDialWheelView: View {
                 }
                 .frame(width: finalWidth, height: wheelHeight)
                 .allowsHitTesting(false)
+                .transaction { $0.animation = nil }
             }
             .frame(width: finalWidth, height: wheelHeight)
             .clipShape(RoundedRectangle(cornerRadius: 13))

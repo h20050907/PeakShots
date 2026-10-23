@@ -172,8 +172,8 @@ struct MainCameraView: View {
                                         customWidth: 49.5,
                                         showTitle: false,
                                         accentColor: .white,
-                                        topGlowColor: Color(red: 0.0, green: 0.58, blue: 1.0),
-                                        bottomGlowColor: Color(red: 1.0, green: 0.44, blue: 0.0),
+                                        topGlowColor: Color(red: 0.0, green: 0.45, blue: 1.0),
+                                        bottomGlowColor: Color(red: 1.0, green: 0.35, blue: 0.0),
                                         onSelectionChanged: { newIdx in
                                             let offset = CameraManager.relativeTempSteps[newIdx]
                                             camera.setRelativeTemperatureOffset(offset: offset, index: newIdx)
@@ -190,8 +190,8 @@ struct MainCameraView: View {
                                         customWidth: 49.5,
                                         showTitle: false,
                                         accentColor: .white,
-                                        topGlowColor: Color(red: 0.0, green: 0.96, blue: 0.30),
-                                        bottomGlowColor: Color(red: 1.0, green: 0.05, blue: 0.48),
+                                        topGlowColor: Color(red: 0.0, green: 1.0, blue: 0.15),
+                                        bottomGlowColor: Color(red: 1.0, green: 0.0, blue: 0.45),
                                         onSelectionChanged: { newIdx in
                                             let offset = CameraManager.relativeTintSteps[newIdx]
                                             camera.setRelativeTintOffset(offset: offset, index: newIdx)

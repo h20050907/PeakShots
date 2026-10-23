@@ -18,12 +18,11 @@ struct FocalLengthPickerView: View {
                         Text("\(camera.currentFocalMM)")
                             .font(.system(size: 14.5, weight: .bold, design: .monospaced))
                             .foregroundColor(topColor)
-                            .contentTransition(.numericText())
+                            .contentTransition(.numericText(countsDown: camera.isFocalCountingDown))
                         Text("mm")
                             .font(.system(size: 9, weight: .semibold, design: .monospaced))
                             .foregroundColor(topColor.opacity(0.85))
                     }
-                    .animation(.spring(response: 0.16, dampingFraction: 0.85), value: camera.currentFocalMM)
                     .animation(.easeInOut(duration: 0.22), value: camera.isMacroMode)
                     
                     // 顯示目前實際調用哪顆實體鏡頭 (ULTRA-WIDE / WIDE / TELEPHOTO / MACRO)
@@ -42,11 +41,10 @@ struct FocalLengthPickerView: View {
                     ForEach(camera.focalPresets) { preset in
                         let isUW = (preset.mm == Int(round(camera.ultraWideBaseMM)))
                         let isMacroActive = (isUW && camera.isMacroMode)
-                        let activeMM = camera.pendingFocalMM ?? camera.currentFocalMM
                         
                         let isSelected = isMacroActive
-                            ? (activeMM == 26)
-                            : (activeMM == preset.mm && !camera.isMacroMode)
+                            ? (camera.selectedPresetMM == 26)
+                            : (camera.selectedPresetMM == preset.mm && !camera.isMacroMode)
                         
                         let activeColor: Color = isMacroActive ? .macroGreen : .amberGold
                         let labelText = isMacroActive ? "26" : preset.label
@@ -65,7 +63,7 @@ struct FocalLengthPickerView: View {
                                 Text(labelText)
                                     .font(.system(size: 11, weight: isSelected ? .heavy : .semibold, design: .monospaced))
                                     .foregroundColor(isSelected ? .black : .white.opacity(0.85))
-                                    .contentTransition(.numericText())
+                                    .contentTransition(.numericText(countsDown: !camera.isMacroMode))
                                 
                                 Text("mm")
                                     .font(.system(size: 8, weight: .medium, design: .monospaced))

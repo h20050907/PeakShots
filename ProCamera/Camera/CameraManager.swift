@@ -65,7 +65,9 @@ final class CameraManager: NSObject, ObservableObject {
     @Published var isSessionRunning = false
     @Published var permissionGranted = false
     @Published var currentFocalMM: Int = 24
-    @Published var pendingFocalMM: Int? = nil // 點擊焦段鈕時的目標焦段，等實際變焦到位後才轉為 currentFocalMM 黃色狀態
+    @Published var selectedPresetMM: Int = 24 // 目前選取的預設焦段 (13, 24, 26, 28, 35, 48, 100, 200)，點擊立即穩定高亮，絕不隨變焦過渡過程閃爍
+    @Published var isFocalCountingDown: Bool = false // 數字滾動方向控制 (true: 數值變小向下滾動, false: 數值變大向上滾動)
+    @Published var pendingFocalMM: Int? = nil // 變焦滑行中的目標焦段
     @Published var activePhysicalLens: PhysicalLensType = .wide // 目前實際調用中的實體鏡頭 (13 UW / 24 W / 100 T)
     @Published var currentISO: Float = 100
     @Published var currentAperture: Float = 1.78
@@ -950,26 +952,15 @@ final class CameraManager: NSObject, ObservableObject {
             let isRamping = dev.isRampingVideoZoom
             self.updateActivePhysicalLensIndicator(for: dev)
             
+            // 變焦滑行進行中：由 setFocalLength 統一驅動單次平滑數值滾動動畫，避免每幀高頻覆寫導致數字錯亂
+            guard !isRamping else { return }
+            
             DispatchQueue.main.async {
-                if let pending = self.pendingFocalMM {
-                    if abs(mm - pending) <= 1 || !isRamping {
-                        self.currentFocalMM = pending
-                        self.pendingFocalMM = nil
-                        self.updateDisplayedMegapixels(forMM: pending)
-                    } else if self.currentFocalMM != mm {
-                        self.currentFocalMM = mm
-                        self.updateDisplayedMegapixels(forMM: mm)
-                    }
-                } else if self.currentFocalMM != mm {
-                    self.currentFocalMM = mm
-                    self.updateDisplayedMegapixels(forMM: mm)
-                }
-                
+                self.pendingFocalMM = nil
+                self.updateDisplayedMegapixels(forMM: mm)
                 self.isOpticalStepActive = isOptical
                 if isOptical && self.lastHapticMM != mm {
                     HapticService.shared.opticalDetent()
-                    self.lastHapticMM = mm
-                } else if !isOptical && abs(mm - self.lastHapticMM) >= 2 {
                     self.lastHapticMM = mm
                 }
             }
@@ -1243,6 +1234,7 @@ final class CameraManager: NSObject, ObservableObject {
         if self.isMacroMode {
             // 退出微距 -> 平滑縮回 13mm 超廣角
             self.isMacroMode = false
+            self.selectedPresetMM = uwMM
             self.sessionQueue.async { [weak self] in
                 self?.sessionIsMacroMode = false
             }
@@ -1250,6 +1242,7 @@ final class CameraManager: NSObject, ObservableObject {
         } else {
             // 進入微距 -> 超廣角鏡頭平滑放大至 26mm 裁切 (2.0x 光學級微距，最高 12MP)
             self.isMacroMode = true
+            self.selectedPresetMM = 26
             self.sessionQueue.async { [weak self] in
                 self?.sessionIsMacroMode = true
             }
@@ -1261,7 +1254,7 @@ final class CameraManager: NSObject, ObservableObject {
     func handleFocalPresetTap(_ preset: FocalPreset, smoothRamp: Bool = true) {
         let uwMM = Int(round(self.ultraWideBaseMM))
         if preset.mm == uwMM {
-            if (self.currentFocalMM == uwMM && !self.isMacroMode) || (self.currentFocalMM == 26 && self.isMacroMode) {
+            if (self.selectedPresetMM == uwMM && !self.isMacroMode) || (self.selectedPresetMM == 26 && self.isMacroMode) {
                 // 已在 13mm 或 26mm 微距時點擊 -> 切換微距與超廣角
                 self.toggleMacroMode(smoothRamp: true)
             } else if self.isMacroMode {
@@ -1270,6 +1263,7 @@ final class CameraManager: NSObject, ObservableObject {
             } else {
                 // 從其他焦段切換至 13mm 超廣角
                 self.isMacroMode = false
+                self.selectedPresetMM = uwMM
                 self.sessionQueue.async { [weak self] in self?.sessionIsMacroMode = false }
                 self.setFocalLength(mm: uwMM, smoothRamp: smoothRamp)
             }
@@ -1279,16 +1273,39 @@ final class CameraManager: NSObject, ObservableObject {
                 self.isMacroMode = false
                 self.sessionQueue.async { [weak self] in self?.sessionIsMacroMode = false }
             }
+            self.selectedPresetMM = preset.mm
             self.setFocalLength(mm: preset.mm, smoothRamp: true)
         }
     }
     
     func setFocalLength(mm: Int, smoothRamp: Bool = true) {
-        if smoothRamp && self.currentFocalMM != mm {
+        let oldMM = self.currentFocalMM
+        if smoothRamp && oldMM != mm {
+            let countsDown = (mm < oldMM)
             if Thread.isMainThread {
+                self.isFocalCountingDown = countsDown
                 self.pendingFocalMM = mm
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                    self.currentFocalMM = mm
+                }
             } else {
-                DispatchQueue.main.async { self.pendingFocalMM = mm }
+                DispatchQueue.main.async {
+                    self.isFocalCountingDown = countsDown
+                    self.pendingFocalMM = mm
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                        self.currentFocalMM = mm
+                    }
+                }
+            }
+        } else if !smoothRamp {
+            if Thread.isMainThread {
+                self.pendingFocalMM = nil
+                self.currentFocalMM = mm
+            } else {
+                DispatchQueue.main.async {
+                    self.pendingFocalMM = nil
+                    self.currentFocalMM = mm
+                }
             }
         }
         // 指令合併：連續快速點擊多個焦段時，只執行「最後一次」的指令，不會把中間的每一個都依序做完
@@ -1362,7 +1379,10 @@ final class CameraManager: NSObject, ObservableObject {
         // 若使用者從實體按鍵滾輪轉動離開 26mm，自動解除微距標記
         if fromHardwareSlider && self.sessionIsMacroMode && clampedMM != 26 {
             self.sessionIsMacroMode = false
-            DispatchQueue.main.async { self.isMacroMode = false }
+            DispatchQueue.main.async {
+                self.isMacroMode = false
+                self.selectedPresetMM = clampedMM
+            }
         }
         
         if !fromHardwareSlider, let picker = focalLengthControlPicker {

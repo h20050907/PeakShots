@@ -817,6 +817,19 @@ final class CameraManager: NSObject, ObservableObject {
         }
     }
     
+    /// 將指定鏡頭的白平衡完全恢復為自動連續白平衡 (AUTO)
+    private func resetDeviceWhiteBalanceToAuto(device: AVCaptureDevice) {
+        do {
+            try device.lockForConfiguration()
+            if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                device.whiteBalanceMode = .continuousAutoWhiteBalance
+            }
+            device.unlockForConfiguration()
+        } catch {
+            print("[ProCamera] Failed to reset white balance to auto: \(error)")
+        }
+    }
+    
     /// 底層切換 AVCaptureDeviceInput 並在同一 configuration 區塊內完成交接視野定位
     private func switchCameraDeviceOnSessionQueue(to targetDevice: AVCaptureDevice, initialZoom: CGFloat, onFirstFrameReady: (() -> Void)? = nil) {
         guard targetDevice != currentDevice else {
@@ -869,6 +882,8 @@ final class CameraManager: NSObject, ObservableObject {
                 if self.sessionShutterIndex == 0 {
                     self.resetDeviceExposureToAuto(device: oldInput.device)
                 }
+                // 卸下舊鏡頭前，務必將其硬體白平衡恢復為連續自動白平衡，防止換回時硬體殘留手動鎖定
+                self.resetDeviceWhiteBalanceToAuto(device: oldInput.device)
             }
             if session.canAddInput(newInput) {
                 session.addInput(newInput)
@@ -932,6 +947,11 @@ final class CameraManager: NSObject, ObservableObject {
             
             // 新鏡頭已成功加入 Session！現在開啟等待新鏡頭的第一幀
             self.isAwaitingNewLensFirstFrame = true
+            
+            // 關鍵修正：新鏡頭已綁入 Session，立即套用使用者當前設定的色溫與色調偏移 (保持自訂白平衡不中斷)
+            let currentTempOffset = Float(self.relativeTempOffset)
+            let currentTintOffset = Float(self.relativeTintOffset)
+            self.wbApplyOnSessionQueue(tempOffset: currentTempOffset, tintOffset: currentTintOffset)
             
             self.observeZoomFactor(for: targetDevice)
             self.updateActivePhysicalLensIndicator(for: targetDevice)
@@ -2098,10 +2118,22 @@ final class CameraManager: NSObject, ObservableObject {
     private func wbTickOnSessionQueue() {
         guard wbPhase == .biased, let device = self.currentDevice else { return }
         if device.uniqueID != wbSnapshotDeviceID {
-            // 切換鏡頭後新鏡頭預設為原廠 AWB，直接把 Bias 歸零同步 UI
-            wbPhase = .auto
-            DispatchQueue.main.async { [weak self] in self?.resetWhiteBalanceToAuto() }
-            return
+            // 切換鏡頭後新鏡頭重新依當前色溫色調偏移量建立快照並套用，絕不重置 UI
+            let currentTempOffset = Float(self.relativeTempOffset)
+            let currentTintOffset = Float(self.relativeTintOffset)
+            if currentTempOffset != 0 || currentTintOffset != 0 {
+                guard wbBeginBias(device) else { return }
+                wbPush(device)
+            } else {
+                wbPhase = .auto
+                return
+            }
+        }
+        if wbReferenceGray == nil {
+            let gw = device.grayWorldDeviceWhiteBalanceGains
+            if wbValid(gw) {
+                wbReferenceGray = gw
+            }
         }
         guard let auto = wbAutoGains, let ref = wbReferenceGray, let tracked = wbTrackedGains else { return }
         let gw = device.grayWorldDeviceWhiteBalanceGains

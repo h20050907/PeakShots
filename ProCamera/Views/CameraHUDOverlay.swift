@@ -167,14 +167,14 @@ struct CameraHUDOverlay: View {
                 .opacity(showGrid ? 1.0 : 0.0)
                 .animation(.easeInOut(duration: 0.25), value: showGrid)
                 
-                // 1.5 黑柔濾鏡 (Black Mist) 觀景窗即時氛圍光暈疊加
-                if camera.blackMistIntensity > 0 {
-                    let mistFraction = Double(camera.blackMistIntensity) / 100.0
-                    Color.white
-                        .opacity(mistFraction * 0.06)
+                // 1.5 黑柔濾鏡 (Black Mist) 觀景窗即時高光光暈疊加 (僅高光處綻放光暈，暗部 100% 保持純淨對比度)
+                if camera.blackMistIntensity > 0, let bloom = camera.viewfinderBloomImage {
+                    Image(uiImage: bloom)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
                         .blendMode(.screen)
+                        .opacity(Double(camera.blackMistIntensity) / 100.0 * 1.1)
                         .allowsHitTesting(false)
-                        .animation(.easeInOut(duration: 0.25), value: camera.blackMistIntensity)
                 }
                 
                 // 2. 專業電子水平儀 (置於畫面正中央，微距纖細不遮擋)
@@ -192,23 +192,6 @@ struct CameraHUDOverlay: View {
                 // 4. 左上角精簡曝光與相機狀態抬頭顯示
                 VStack {
                     HStack(spacing: 6) {
-                        // 風格模式 (STYLE) 專屬標記
-                        if camera.isStyleMode {
-                            HStack(spacing: 2.5) {
-                                Circle()
-                                    .fill(Color.black)
-                                    .frame(width: 3.5, height: 3.5)
-                                Text("STYLE")
-                                    .font(.system(size: 8.5, weight: .black, design: .monospaced))
-                                    .foregroundColor(.black)
-                            }
-                            .padding(.horizontal, 4.5)
-                            .padding(.vertical, 2)
-                            .background(Color.white)
-                            .cornerRadius(3)
-                            .transition(.scale.combined(with: .opacity))
-                        }
-                        
                         // AF 對焦狀態標記 (AF-C 為實心黃底黑字，AF-S 為金邊金字)
                         Text(camera.isContinuousAF ? "AF-C" : "AF-S")
                             .font(.system(size: 8.5, weight: .black, design: .monospaced))

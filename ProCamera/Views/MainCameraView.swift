@@ -19,9 +19,13 @@ struct MainCameraView: View {
     @State private var evIndex = 9 // 預設 0.0 EV
     
     // 風格模式 (Style Mode) 刻度陣列
-    // 色溫與色調相對檔位 (-20 ... AUTO ... +20)
-    private let relativeTempItems: [String] = (-20...20).map { $0 == 0 ? "AUTO" : String(format: "%+d", $0) }
-    private let relativeTintItems: [String] = (-20...20).map { $0 == 0 ? "AUTO" : String(format: "%+d", $0) }
+    // 色溫與色調真實相對檔位 (-1000K ... ±0 ... +1000K)
+    private let relativeTempItems: [String] = CameraManager.relativeTempSteps.map {
+        $0 == 0 ? "±0" : ($0 > 0 ? "+\($0)K" : "\($0)K")
+    }
+    private let relativeTintItems: [String] = CameraManager.relativeTintSteps.map {
+        $0 == 0 ? "±0" : ($0 > 0 ? "+\($0)" : "\($0)")
+    }
     // 黑柔濾鏡強度刻度 (0% ~ 100%)
     private let blackMistItems: [String] = (0...10).map { "\($0 * 10)%" }
     
@@ -69,7 +73,7 @@ struct MainCameraView: View {
                         
                         // (3) 左側滾輪區：
                         // 標準模式下為快門速度滾輪 (SHUTTER)；
-                        // 風格模式下左右分裂為「色溫 (TEMP)」與「色調 (TINT)」雙滾輪
+                        // 風格模式下左右分裂為「色溫 (TEMP)」與「色調 (TINT)」雙滾輪，頂部整合為單一 AWB 回復按鈕
                         if !camera.isStyleMode {
                             DialWheelView(
                                 title: "SHUTTER",
@@ -83,52 +87,76 @@ struct MainCameraView: View {
                             )
                             .transition(.asymmetric(insertion: .scale(scale: 0.92).combined(with: .opacity), removal: .scale(scale: 0.92).combined(with: .opacity)))
                         } else {
-                            HStack(spacing: 3) {
-                                // 左：色溫 (TEMP: 藍 <-> 黃)
-                                DialWheelView(
-                                    title: "TEMP",
-                                    items: relativeTempItems,
-                                    selectedIndex: $camera.relativeTempIndex,
-                                    defaultIndex: 20,
-                                    wheelHeight: camera.showHistogram ? 130.0 : 170.0,
-                                    customWidth: 41.5,
-                                    accentColor: .white,
-                                    secondaryColorForIndex: { idx in
-                                        if idx < 20 {
-                                            return Color(red: 77/255, green: 166/255, blue: 255/255) // 藍色
-                                        } else if idx > 20 {
-                                            return Color(red: 255/255, green: 179/255, blue: 0/255)  // 黃色
-                                        } else {
-                                            return .white // AUTO
+                            VStack(spacing: 5) {
+                                // 頂部整合的 AWB 快速復位按鈕 (整合成一個 AWB，回復按鈕共用，點擊區域完整)
+                                Button(action: {
+                                    if !camera.isAutoWhiteBalance {
+                                        HapticService.shared.opticalDetent()
+                                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                                            camera.resetWhiteBalanceToAuto()
                                         }
-                                    },
-                                    onSelectionChanged: { newIdx in
-                                        camera.setRelativeTemperature(index: newIdx)
                                     }
-                                )
+                                }) {
+                                    HStack(spacing: 4) {
+                                        Text("AWB")
+                                            .font(.system(size: 10.5, weight: .heavy, design: .monospaced))
+                                            .foregroundColor(camera.isAutoWhiteBalance ? Color.white.opacity(0.85) : .white)
+                                        if !camera.isAutoWhiteBalance {
+                                            Image(systemName: "arrow.counterclockwise")
+                                                .font(.system(size: 8, weight: .bold))
+                                                .foregroundColor(.white)
+                                        }
+                                    }
+                                    .frame(width: 86, height: 28)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 6)
+                                            .fill(camera.isAutoWhiteBalance ? Color(white: 0.14) : Color.white.opacity(0.25))
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 6)
+                                            .stroke(camera.isAutoWhiteBalance ? Color.white.opacity(0.18) : Color.white.opacity(0.55), lineWidth: 0.8)
+                                    )
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
                                 
-                                // 右：色調 (TINT: 綠 <-> 品紅/紅)
-                                DialWheelView(
-                                    title: "TINT",
-                                    items: relativeTintItems,
-                                    selectedIndex: $camera.relativeTintIndex,
-                                    defaultIndex: 20,
-                                    wheelHeight: camera.showHistogram ? 130.0 : 170.0,
-                                    customWidth: 41.5,
-                                    accentColor: .white,
-                                    secondaryColorForIndex: { idx in
-                                        if idx < 20 {
-                                            return Color(red: 0/255, green: 230/255, blue: 118/255) // 綠色
-                                        } else if idx > 20 {
-                                            return Color(red: 255/255, green: 45/255, blue: 85/255)  // 品紅/紅
-                                        } else {
-                                            return .white // AUTO
+                                HStack(spacing: 3) {
+                                    // 左：色溫 (TEMP) 雙端漸層亮藍 / 亮橘，刻度為極簡白
+                                    DialWheelView(
+                                        title: "",
+                                        items: relativeTempItems,
+                                        selectedIndex: $camera.relativeTempIndex,
+                                        defaultIndex: 8,
+                                        wheelHeight: camera.showHistogram ? 126.0 : 166.0,
+                                        customWidth: 41.5,
+                                        showTitle: false,
+                                        accentColor: .white,
+                                        topGlowColor: Color(red: 0.22, green: 0.65, blue: 1.0),
+                                        bottomGlowColor: Color(red: 1.0, green: 0.60, blue: 0.05),
+                                        onSelectionChanged: { newIdx in
+                                            let offset = CameraManager.relativeTempSteps[newIdx]
+                                            camera.setRelativeTemperatureOffset(offset: offset, index: newIdx)
                                         }
-                                    },
-                                    onSelectionChanged: { newIdx in
-                                        camera.setRelativeTint(index: newIdx)
-                                    }
-                                )
+                                    )
+                                    
+                                    // 右：色調 (TINT) 雙端漸層亮綠 / 亮品紅，刻度為極簡白
+                                    DialWheelView(
+                                        title: "",
+                                        items: relativeTintItems,
+                                        selectedIndex: $camera.relativeTintIndex,
+                                        defaultIndex: 7,
+                                        wheelHeight: camera.showHistogram ? 126.0 : 166.0,
+                                        customWidth: 41.5,
+                                        showTitle: false,
+                                        accentColor: .white,
+                                        topGlowColor: Color(red: 0.12, green: 0.90, blue: 0.45),
+                                        bottomGlowColor: Color(red: 1.0, green: 0.18, blue: 0.48),
+                                        onSelectionChanged: { newIdx in
+                                            let offset = CameraManager.relativeTintSteps[newIdx]
+                                            camera.setRelativeTintOffset(offset: offset, index: newIdx)
+                                        }
+                                    )
+                                }
                             }
                             .frame(width: 86)
                             .transition(.asymmetric(insertion: .scale(scale: 0.92).combined(with: .opacity), removal: .scale(scale: 0.92).combined(with: .opacity)))
@@ -293,19 +321,56 @@ struct MainCameraView: View {
                                 )
                                 .transition(.asymmetric(insertion: .scale(scale: 0.92).combined(with: .opacity), removal: .scale(scale: 0.92).combined(with: .opacity)))
                             } else {
-                                DialWheelView(
-                                    title: "MIST",
-                                    items: blackMistItems,
-                                    selectedIndex: $camera.blackMistIndex,
-                                    defaultIndex: 0,
-                                    accentColor: .white,
-                                    glowIntensityForIndex: { idx in
-                                        CGFloat(idx) / 10.0
-                                    },
-                                    onSelectionChanged: { newIdx in
-                                        camera.setBlackMist(index: newIdx)
+                                VStack(spacing: 5) {
+                                    // 頂部 MIST 快速歸零按鈕 (寬度 86pt，高 28pt，大幅增加點擊命中區，保證 100% 易點)
+                                    Button(action: {
+                                        if camera.blackMistIndex != 0 {
+                                            HapticService.shared.opticalDetent()
+                                            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                                                camera.resetBlackMist()
+                                            }
+                                        }
+                                    }) {
+                                        HStack(spacing: 4) {
+                                            Text(camera.blackMistIndex == 0 ? "MIST" : "MIST \(camera.blackMistIntensity)%")
+                                                .font(.system(size: 10.5, weight: .heavy, design: .monospaced))
+                                                .foregroundColor(camera.blackMistIndex == 0 ? Color.white.opacity(0.85) : .white)
+                                            if camera.blackMistIndex != 0 {
+                                                Image(systemName: "arrow.counterclockwise")
+                                                    .font(.system(size: 8, weight: .bold))
+                                                    .foregroundColor(.white)
+                                            }
+                                        }
+                                        .frame(width: 86, height: 28)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 6)
+                                                .fill(camera.blackMistIndex == 0 ? Color(white: 0.14) : Color.white.opacity(0.25))
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 6)
+                                                .stroke(camera.blackMistIndex == 0 ? Color.white.opacity(0.18) : Color.white.opacity(0.55), lineWidth: 0.8)
+                                        )
+                                        .contentShape(Rectangle())
                                     }
-                                )
+                                    .buttonStyle(.plain)
+                                    
+                                    DialWheelView(
+                                        title: "",
+                                        items: blackMistItems,
+                                        selectedIndex: $camera.blackMistIndex,
+                                        defaultIndex: 0,
+                                        wheelHeight: 174.0,
+                                        showTitle: false,
+                                        accentColor: .white,
+                                        glowIntensityForIndex: { idx in
+                                            CGFloat(idx) / 10.0
+                                        },
+                                        onSelectionChanged: { newIdx in
+                                            camera.setBlackMist(index: newIdx)
+                                        }
+                                    )
+                                }
+                                .frame(width: 86)
                                 .transition(.asymmetric(insertion: .scale(scale: 0.92).combined(with: .opacity), removal: .scale(scale: 0.92).combined(with: .opacity)))
                             }
                             Spacer(minLength: 0)

@@ -8,8 +8,11 @@ struct DialWheelView: View {
     var defaultIndex: Int = 0
     var wheelHeight: CGFloat = 178.0
     var customWidth: CGFloat? = nil
+    var showTitle: Bool = true
     var accentColor: Color = .amberGold
     var secondaryColorForIndex: ((Int) -> Color)? = nil
+    var topGlowColor: Color? = nil
+    var bottomGlowColor: Color? = nil
     var glowIntensityForIndex: ((Int) -> CGFloat)? = nil
     var onSelectionChanged: ((Int) -> Void)? = nil
     
@@ -30,29 +33,34 @@ struct DialWheelView: View {
         
         VStack(spacing: 5) {
             // 轉盤名稱標題 (點擊標題可快速歸零至預設檔位：AUTO 或 0.0 EV / 0% MIST)
-            Button(action: {
-                if selectedIndex != defaultIndex {
-                    HapticService.shared.opticalDetent()
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                        continuousIndex = nil
-                        selectedIndex = defaultIndex
-                    }
-                    onSelectionChanged?(defaultIndex)
-                }
-            }) {
-                HStack(spacing: 3) {
-                    Text(title)
-                        .font(.system(size: isCompact ? 8.5 : 10, weight: .heavy, design: .monospaced))
-                        .foregroundColor(activeAccentColor)
-                        .tracking(isCompact ? 0.5 : 1.0)
+            if showTitle && !title.isEmpty {
+                Button(action: {
                     if selectedIndex != defaultIndex {
-                        Image(systemName: "arrow.counterclockwise")
-                            .font(.system(size: isCompact ? 6.5 : 8, weight: .bold))
-                            .foregroundColor(activeAccentColor.opacity(0.85))
+                        HapticService.shared.opticalDetent()
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                            continuousIndex = nil
+                            selectedIndex = defaultIndex
+                        }
+                        onSelectionChanged?(defaultIndex)
                     }
+                }) {
+                    HStack(spacing: 3) {
+                        Text(title)
+                            .font(.system(size: isCompact ? 8.5 : 10, weight: .heavy, design: .monospaced))
+                            .foregroundColor(activeAccentColor)
+                            .tracking(isCompact ? 0.5 : 1.0)
+                        if selectedIndex != defaultIndex {
+                            Image(systemName: "arrow.counterclockwise")
+                                .font(.system(size: isCompact ? 6.5 : 8, weight: .bold))
+                                .foregroundColor(activeAccentColor.opacity(0.85))
+                        }
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
             
             ZStack {
                 // 轉盤金屬感背景底色
@@ -75,6 +83,33 @@ struct DialWheelView: View {
                                 lineWidth: 1
                             )
                     )
+                
+                // 兩端大氣顏色漸層 (例如色溫轉盤頂部亮藍、底部亮橘；色調轉盤頂部亮綠、底部亮洋紅)
+                if let topGlow = topGlowColor {
+                    VStack {
+                        LinearGradient(
+                            colors: [topGlow.opacity(0.48), topGlow.opacity(0)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: 54)
+                        Spacer()
+                    }
+                    .allowsHitTesting(false)
+                }
+                
+                if let bottomGlow = bottomGlowColor {
+                    VStack {
+                        Spacer()
+                        LinearGradient(
+                            colors: [bottomGlow.opacity(0), bottomGlow.opacity(0.48)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: 54)
+                    }
+                    .allowsHitTesting(false)
+                }
                 
                 // 中央指示窗與指針 (黑柔時往 100% 呈現呼吸柔焦光暈)
                 HStack(spacing: 0) {

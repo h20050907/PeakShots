@@ -5,6 +5,21 @@ struct FocalLengthPickerView: View {
     @ObservedObject var camera: CameraManager
     var onOpenGallery: () -> Void
     
+    /// 即時推導當前選取焦段對應之鏡頭副標題，零延遲、絕不誤閃 ULTRA-WIDE
+    private var lensSubtitle: String {
+        if camera.isMacroMode || camera.selectedPresetMM == 26 {
+            return "MACRO"
+        }
+        let target = camera.selectedPresetMM
+        if target < 24 {
+            return "ULTRA-WIDE"
+        } else if target < 100 {
+            return "WIDE"
+        } else {
+            return "TELEPHOTO"
+        }
+    }
+    
     var body: some View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
@@ -18,20 +33,21 @@ struct FocalLengthPickerView: View {
                         Text("\(camera.currentFocalMM)")
                             .font(.system(size: 14.5, weight: .bold, design: .monospaced))
                             .foregroundColor(topColor)
-                            .contentTransition(.numericText(countsDown: camera.isFocalCountingDown))
                         Text("mm")
                             .font(.system(size: 9, weight: .semibold, design: .monospaced))
                             .foregroundColor(topColor.opacity(0.85))
                     }
                     .animation(.easeInOut(duration: 0.22), value: camera.isMacroMode)
                     
-                    // 顯示目前實際調用哪顆實體鏡頭 (ULTRA-WIDE / WIDE / TELEPHOTO / MACRO)
-                    Text(camera.isMacroMode ? "MACRO" : camera.activePhysicalLens.displayTitle)
+                    // 顯示目前目標/調用的實體鏡頭 (ULTRA-WIDE / WIDE / TELEPHOTO / MACRO)
+                    // 依選取焦段即時切換，零延遲，且從微距切到廣角/長焦時絕不閃爍 ULTRA-WIDE！
+                    Text(lensSubtitle)
                         .font(.system(size: 8.0, weight: .heavy, design: .monospaced))
-                        .foregroundColor(camera.isMacroMode ? Color.macroGreen.opacity(0.95) : .white.opacity(0.65))
+                        .foregroundColor((camera.isMacroMode || camera.selectedPresetMM == 26) ? Color.macroGreen.opacity(0.95) : .white.opacity(0.65))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                        .animation(.easeInOut(duration: 0.22), value: camera.isMacroMode)
+                        .animation(.easeInOut(duration: 0.16), value: camera.selectedPresetMM)
+                        .animation(.easeInOut(duration: 0.16), value: camera.isMacroMode)
                 }
                 .frame(width: 58)
                 .padding(.bottom, 2)

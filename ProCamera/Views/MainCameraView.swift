@@ -388,8 +388,11 @@ struct PhotoGalleryBrowserView: View {
     @State private var showDeleteConfirmation: Bool = false
     @State private var authorizationDenied: Bool = false
     @State private var dragOffsetY: CGFloat = 0.0
+    @State private var isDismissing: Bool = false
     
     private func closeGallery() {
+        guard !isDismissing else { return }
+        isDismissing = true
         HapticService.shared.buttonTap()
         if let onDismiss = onDismiss {
             onDismiss()
@@ -429,7 +432,17 @@ struct PhotoGalleryBrowserView: View {
     
     var body: some View {
         GeometryReader { geo in
-            HStack(spacing: 0) {
+            let screenHeight = geo.size.height
+            let dismissProgress = min(1.0, max(0.0, dragOffsetY / (screenHeight * 0.7)))
+            let backdropOpacity = max(0.0, 1.0 - Double(dismissProgress) * 0.5)
+            
+            ZStack {
+                // 背景黑色遮罩 (隨手勢向下拉動漸進透出相機觀景窗)
+                Color.black
+                    .opacity(backdropOpacity)
+                    .ignoresSafeArea()
+                
+                HStack(spacing: 0) {
                 // =========================================================
                 // 左側：高對比實心深黑 EXIF 資訊側邊欄 (不與照片混在一起，清晰易讀)
                 // =========================================================
@@ -678,38 +691,50 @@ struct PhotoGalleryBrowserView: View {
                 .frame(width: max(100, geo.size.width - 245), height: geo.size.height)
             }
             .offset(y: dragOffsetY)
-            // 向下滑動直接回到相機介面手勢 (不干擾左右滑動翻頁與底部縮圖列)
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 20)
-                    .onChanged { value in
-                        // 起始點在底部縮圖條範圍內時絕不攔截，保證縮圖列順暢左右滑動與點擊
-                        if value.startLocation.y >= geo.size.height - 64 { return }
-                        let dy = value.translation.height
-                        let dx = value.translation.width
-                        // 僅當主要為向下垂直滑動時跟手下移
-                        if dy > 0 && dy > abs(dx) * 1.15 {
-                            dragOffsetY = dy * 0.75
-                        }
+        }
+        // 向下滑動直接回到相機介面手勢 (不干擾左右滑動翻頁與底部縮圖列)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 15)
+                .onChanged { value in
+                    // 起始點在底部縮圖條範圍內時絕不攔截，保證縮圖列順暢左右滑動與點擊
+                    if value.startLocation.y >= geo.size.height - 64 || isDismissing { return }
+                    let dy = value.translation.height
+                    let dx = value.translation.width
+                    // 僅當主要為向下垂直滑動時 1:1 跟手下移
+                    if dy > 0 && dy > abs(dx) * 1.1 {
+                        dragOffsetY = dy
                     }
-                    .onEnded { value in
-                        if value.startLocation.y >= geo.size.height - 64 { return }
-                        let dy = value.translation.height
-                        let predictedDY = value.predictedEndTranslation.height
-                        let dx = value.translation.width
-                        if dy > 0 && dy > abs(dx) && (dy > 75 || predictedDY > 160) {
-                            closeGallery()
-                        } else if dragOffsetY != 0 {
-                            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                                dragOffsetY = 0
+                }
+                .onEnded { value in
+                    if value.startLocation.y >= geo.size.height - 64 || isDismissing { return }
+                    let dy = value.translation.height
+                    let predictedDY = value.predictedEndTranslation.height
+                    let dx = value.translation.width
+                    if dy > 0 && dy > abs(dx) && (dy > 70 || predictedDY > 150) {
+                        // 判定向下輕甩或滑過門檻 -> 順暢滑出螢幕底部再關閉，絕不在半途直接淡出卡頓！
+                        isDismissing = true
+                        HapticService.shared.buttonTap()
+                        withAnimation(.easeOut(duration: 0.22)) {
+                            dragOffsetY = geo.size.height + 50
+                        }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+                            if let onDismiss = onDismiss {
+                                onDismiss()
+                            } else {
+                                dismiss()
                             }
                         }
+                    } else if dragOffsetY != 0 {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                            dragOffsetY = 0
+                        }
                     }
-            )
-        }
-        .background(Color.black.ignoresSafeArea())
-        .ignoresSafeArea(.all)
-        .statusBar(hidden: true)
-        .persistentSystemOverlays(.hidden)
+                }
+        )
+    }
+    .ignoresSafeArea(.all)
+    .statusBar(hidden: true)
+    .persistentSystemOverlays(.hidden)
         .onAppear {
             if !camera.cachedGalleryAssets.isEmpty {
                 self.assets = camera.cachedGalleryAssets

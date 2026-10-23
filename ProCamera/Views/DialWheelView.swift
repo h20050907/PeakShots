@@ -126,118 +126,60 @@ struct DialWheelView: View {
                 
                 // 滾輪刻度列表
                 let centerCalculation = (CGFloat(items.count - 1) / 2.0 - activeFloatIndex) * itemSpacing
-                let isSpecialStyle = (topGlowColor != nil || isContinuous || accentColor == .white)
                 
-                if isSpecialStyle {
-                    // 原版白平衡與黑柔刻度列表 (100% 保持 11151ac 原汁原味)
-                    VStack(spacing: 0) {
-                        ForEach(0..<items.count, id: \.self) { idx in
-                            let floatDist = abs(CGFloat(idx) - activeFloatIndex)
-                            let isSelected = (idx == selectedIndex)
-                            // 漸進式深度衰減：距離中心愈遠，刻度透明度與尺寸自然淡出至極暗，營造實體 3D 滾筒深度
-                            let proximity = max(0.0, 1.0 - floatDist / 2.8)
-                            let textOpacity = isSelected ? 1.0 : max(0.0, 0.72 * pow(proximity, 1.3))
-                            let tickOpacity = isSelected ? 1.0 : max(0.0, 0.60 * pow(proximity, 1.3))
-                            let itemColor = secondaryColorForIndex?(idx) ?? (isSelected ? activeAccentColor : Color.white.opacity(tickOpacity))
-                            let itemGlow = glowIntensityForIndex?(idx) ?? 0.0
+                VStack(spacing: 0) {
+                    ForEach(0..<items.count, id: \.self) { idx in
+                        let floatDist = abs(CGFloat(idx) - activeFloatIndex)
+                        let isSelected = (idx == selectedIndex)
+                        // 漸進式深度衰減：距離中心愈遠，刻度透明度與尺寸自然淡出至極暗，營造實體 3D 滾筒深度
+                        let proximity = max(0.0, 1.0 - floatDist / 2.8)
+                        let textOpacity = isSelected ? 1.0 : max(0.0, 0.72 * pow(proximity, 1.3))
+                        let tickOpacity = isSelected ? 1.0 : max(0.0, 0.60 * pow(proximity, 1.3))
+                        let itemColor = secondaryColorForIndex?(idx) ?? (isSelected ? activeAccentColor : Color.white.opacity(tickOpacity))
+                        let itemGlow = glowIntensityForIndex?(idx) ?? 0.0
+                        
+                        HStack(spacing: isCompact ? 4 : 7) {
+                            // 機械刻度線
+                            Rectangle()
+                                .fill(itemColor)
+                                .frame(width: isSelected ? (isCompact ? 8.5 : 12) : (idx % 2 == 0 ? (isCompact ? 5.5 : 8) : (isCompact ? 3.5 : 5)), height: isSelected ? 2.0 : 1.2)
+                                .shadow(color: itemColor.opacity(itemGlow * 0.9), radius: itemGlow * 6.0)
                             
-                            HStack(spacing: isCompact ? 4 : 7) {
-                                // 機械刻度線
-                                Rectangle()
-                                    .fill(itemColor)
-                                    .frame(width: isSelected ? (isCompact ? 8.5 : 12) : (idx % 2 == 0 ? (isCompact ? 5.5 : 8) : (isCompact ? 3.5 : 5)), height: isSelected ? 2.0 : 1.2)
-                                    .shadow(color: itemColor.opacity(itemGlow * 0.9), radius: itemGlow * 6.0)
-                                
-                                // 刻度數值 (黑柔濾鏡愈接近 100% 光暈愈強烈)
-                                Text(items[idx])
-                                    .font(.system(size: isCompact ? (isSelected ? 10.5 : 9.5) : (isSelected ? 13.5 : 12.0),
-                                                  weight: isSelected ? .bold : .medium,
-                                                  design: .monospaced))
-                                    .foregroundColor(isSelected ? itemColor : Color.white.opacity(textOpacity))
-                                    .shadow(color: itemColor.opacity(itemGlow * 0.95), radius: itemGlow * 8.0)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.7)
-                                    .frame(maxWidth: .infinity, alignment: isCompact ? .center : .leading)
-                            }
-                            .padding(.horizontal, isCompact ? 4 : 8)
-                            .frame(height: itemSpacing)
-                            .scaleEffect(0.86 + 0.18 * max(0.0, 1.0 - floatDist / 2.0))
+                            // 刻度數值 (黑柔濾鏡愈接近 100% 光暈愈強烈)
+                            Text(items[idx])
+                                .font(.system(size: isCompact ? (isSelected ? 10.5 : 9.5) : (isSelected ? 13.5 : 12.0),
+                                              weight: isSelected ? .bold : .medium,
+                                              design: .monospaced))
+                                .foregroundColor(isSelected ? itemColor : Color.white.opacity(textOpacity))
+                                .shadow(color: itemColor.opacity(itemGlow * 0.95), radius: itemGlow * 8.0)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                                .frame(maxWidth: .infinity, alignment: isCompact ? .center : .leading)
                         }
+                        .padding(.horizontal, isCompact ? 4 : 8)
+                        .frame(height: itemSpacing)
+                        .scaleEffect(0.86 + 0.18 * max(0.0, 1.0 - floatDist / 2.0))
                     }
-                    .offset(y: centerCalculation)
-                    .allowsHitTesting(false)
-                    // 核心關鍵遮罩：直接對滾動刻度套用上下 alpha 漸層，確保遠離中心的刻度與文字 100% 真正平滑淡出消失至深黑！
-                    .mask(
-                        LinearGradient(
-                            stops: [
-                                .init(color: .clear, location: 0.0),
-                                .init(color: .black.opacity(0.12), location: 0.12),
-                                .init(color: .black.opacity(0.75), location: 0.28),
-                                .init(color: .black, location: 0.38),
-                                .init(color: .black, location: 0.62),
-                                .init(color: .black.opacity(0.75), location: 0.72),
-                                .init(color: .black.opacity(0.12), location: 0.88),
-                                .init(color: .clear, location: 1.0)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                } else {
-                    // EV 與快門刻度列表：照抄 MIST 上下漸層變暗效果，將可視視窗鎖定於 wheelHeight 內套用漸層遮罩，使頂底兩端刻度平滑淡出至深黑
-                    ZStack {
-                        VStack(spacing: 0) {
-                            ForEach(0..<items.count, id: \.self) { idx in
-                                let floatDist = abs(CGFloat(idx) - activeFloatIndex)
-                                let isSelected = (idx == selectedIndex)
-                                let proximity = max(0.0, 1.0 - floatDist / 2.8)
-                                let textOpacity = isSelected ? 1.0 : max(0.0, 0.72 * pow(proximity, 1.3))
-                                let tickOpacity = isSelected ? 1.0 : max(0.0, 0.60 * pow(proximity, 1.3))
-                                let itemColor = secondaryColorForIndex?(idx) ?? (isSelected ? activeAccentColor : Color.white.opacity(tickOpacity))
-                                let itemGlow = glowIntensityForIndex?(idx) ?? 0.0
-                                
-                                HStack(spacing: isCompact ? 4 : 7) {
-                                    Rectangle()
-                                        .fill(itemColor)
-                                        .frame(width: isSelected ? (isCompact ? 8.5 : 12) : (idx % 2 == 0 ? (isCompact ? 5.5 : 8) : (isCompact ? 3.5 : 5)), height: isSelected ? 2.0 : 1.2)
-                                        .shadow(color: itemColor.opacity(itemGlow * 0.9), radius: itemGlow * 6.0)
-                                    
-                                    Text(items[idx])
-                                        .font(.system(size: isCompact ? (isSelected ? 10.5 : 9.5) : (isSelected ? 13.5 : 12.0),
-                                                      weight: isSelected ? .bold : .medium,
-                                                      design: .monospaced))
-                                        .foregroundColor(isSelected ? itemColor : Color.white.opacity(textOpacity))
-                                        .shadow(color: itemColor.opacity(itemGlow * 0.95), radius: itemGlow * 8.0)
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.7)
-                                        .frame(maxWidth: .infinity, alignment: isCompact ? .center : .leading)
-                                }
-                                .padding(.horizontal, isCompact ? 4 : 8)
-                                .frame(height: itemSpacing)
-                                .scaleEffect(0.86 + 0.18 * max(0.0, 1.0 - floatDist / 2.0))
-                            }
-                        }
-                        .offset(y: centerCalculation)
-                    }
-                    .frame(width: finalWidth, height: wheelHeight)
-                    .mask(
-                        LinearGradient(
-                            stops: [
-                                .init(color: .clear, location: 0.0),
-                                .init(color: .black.opacity(0.12), location: 0.14),
-                                .init(color: .black.opacity(0.70), location: 0.28),
-                                .init(color: .black, location: 0.40),
-                                .init(color: .black, location: 0.60),
-                                .init(color: .black.opacity(0.70), location: 0.72),
-                                .init(color: .black.opacity(0.12), location: 0.86),
-                                .init(color: .clear, location: 1.0)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .allowsHitTesting(false)
                 }
+                .offset(y: centerCalculation)
+                .allowsHitTesting(false)
+                // 核心關鍵遮罩：直接對滾動刻度套用上下 alpha 漸層，確保遠離中心的刻度與文字 100% 真正平滑淡出消失至深黑！
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0.0),
+                            .init(color: .black.opacity(0.12), location: 0.12),
+                            .init(color: .black.opacity(0.75), location: 0.28),
+                            .init(color: .black, location: 0.38),
+                            .init(color: .black, location: 0.62),
+                            .init(color: .black.opacity(0.75), location: 0.72),
+                            .init(color: .black.opacity(0.12), location: 0.88),
+                            .init(color: .clear, location: 1.0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
                 
                 // 上下邊緣光暈漸層與立體圓柱深黑遮罩 (深黑漸層變暗，3D 滾筒深度立體感)
                 let maskHeight = wheelHeight * 0.40

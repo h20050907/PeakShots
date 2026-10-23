@@ -79,6 +79,21 @@ final class CameraManager: NSObject, ObservableObject {
     @Published var actualExposureEV: Float = 0.0     // 快門優先下當前實際達到的真實 EV 值
     @Published var isOpticalStepActive: Bool = true
     @Published var isMacroMode: Bool = false // 是否開啟 26mm 超廣角微距 (Macro) 模式
+    
+    // MARK: - 風格模式 (Style Mode)
+    @Published var isStyleMode: Bool = false // 是否處於風格模式 (連點兩下切換)
+    
+    // 1. 白平衡 (White Balance)
+    @Published var isAutoWhiteBalance: Bool = true
+    @Published var currentWhiteBalanceKelvin: Int = 5200 // 絕對色溫 (例如 5200K)
+    @Published var currentWhiteBalanceTint: Int = 0      // 絕對色調 (例如 +4)
+    @Published var relativeTempIndex: Int = 20           // 0..<41 (default 20 = AUTO)
+    @Published var relativeTintIndex: Int = 20           // 0..<41 (default 20 = AUTO)
+    
+    // 2. 黑柔濾鏡 (Black Mist Diffusion)
+    @Published var blackMistIntensity: Int = 0           // 0..100 (%)
+    @Published var blackMistIndex: Int = 0               // 0..10 (default 0 = 0%)
+    
     @Published var displayedMegapixels: Int = 24 // HUD 抬頭穩定解析度顯示，變焦滑行中鎖定目標值，100% 零閃爍
     @Published var lastCapturedImage: UIImage? = nil
     @Published var lastCapturedFormatBadge: String = "24MP HEIF"
@@ -1830,6 +1845,126 @@ final class CameraManager: NSObject, ObservableObject {
         }
     }
     
+    // MARK: - 風格模式：白平衡與黑柔濾鏡調節
+    
+    func setRelativeTemperature(index: Int) {
+        self.relativeTempIndex = index
+        if index == 20 && self.relativeTintIndex == 20 {
+            self.isAutoWhiteBalance = true
+        } else {
+            self.isAutoWhiteBalance = false
+            let delta = index - 20
+            // 基準 5200K，每格約 140K (範圍 2400K ~ 8000K)
+            let kelvin = max(2400, min(8500, 5200 + delta * 140))
+            self.currentWhiteBalanceKelvin = kelvin
+        }
+        self.applyWhiteBalanceOnSessionQueue()
+    }
+    
+    func setRelativeTint(index: Int) {
+        self.relativeTintIndex = index
+        if index == 20 && self.relativeTempIndex == 20 {
+            self.isAutoWhiteBalance = true
+        } else {
+            self.isAutoWhiteBalance = false
+            let delta = index - 20
+            // 基準 0，每格約 3 (範圍 -60 ~ +60)
+            let tint = delta * 3
+            self.currentWhiteBalanceTint = tint
+        }
+        self.applyWhiteBalanceOnSessionQueue()
+    }
+    
+    func resetWhiteBalanceToAuto() {
+        self.relativeTempIndex = 20
+        self.relativeTintIndex = 20
+        self.isAutoWhiteBalance = true
+        self.applyWhiteBalanceOnSessionQueue()
+    }
+    
+    func applyWhiteBalanceOnSessionQueue() {
+        let isAuto = self.isAutoWhiteBalance
+        let targetKelvin = Float(self.currentWhiteBalanceKelvin)
+        let targetTint = Float(self.currentWhiteBalanceTint)
+        
+        sessionQueue.async { [weak self] in
+            guard let self = self, let device = self.currentDevice else { return }
+            do {
+                try device.lockForConfiguration()
+                if isAuto {
+                    if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                        device.whiteBalanceMode = .continuousAutoWhiteBalance
+                    }
+                } else {
+                    if device.isWhiteBalanceModeSupported(.locked) {
+                        let tempAndTint = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(
+                            temperature: targetKelvin,
+                            tint: targetTint
+                        )
+                        var gains = device.deviceWhiteBalanceGains(for: tempAndTint)
+                        let maxGain = device.maxWhiteBalanceGain
+                        gains.redGain = max(1.0, min(maxGain, gains.redGain))
+                        gains.greenGain = max(1.0, min(maxGain, gains.greenGain))
+                        gains.blueGain = max(1.0, min(maxGain, gains.blueGain))
+                        device.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
+                    }
+                }
+                device.unlockForConfiguration()
+            } catch {
+                print("[ProCamera] Failed to set white balance: \(error)")
+            }
+        }
+    }
+    
+    func setBlackMist(index: Int) {
+        self.blackMistIndex = index
+        self.blackMistIntensity = index * 10
+    }
+    
+    func resetBlackMist() {
+        self.blackMistIndex = 0
+        self.blackMistIntensity = 0
+    }
+    
+    /// 黑柔濾鏡 (Black Pro-Mist Diffusion) 影像處理：
+    /// 提取高光區域進行擴散光暈 (Gaussian Bloom)，同時保持暗部紮實黑位，賦予復古電影質感
+    func applyBlackMistFilter(to inputImage: UIImage, intensity: Int) -> UIImage {
+        guard intensity > 0, let ciInput = CIImage(image: inputImage) else { return inputImage }
+        let mistFraction = CGFloat(intensity) / 100.0
+        
+        // 1. 萃取亮部高光
+        let thresholdFilter = CIFilter(name: "CIColorMatrix")
+        thresholdFilter?.setValue(ciInput, forKey: kCIInputImageKey)
+        let rVector = CIVector(x: 1.5, y: 0, z: 0, w: 0)
+        let gVector = CIVector(x: 0, y: 1.5, z: 0, w: 0)
+        let bVector = CIVector(x: 0, y: 0, z: 1.5, w: 0)
+        let aVector = CIVector(x: 0, y: 0, z: 0, w: 1)
+        let biasVector = CIVector(x: -0.38, y: -0.38, z: -0.38, w: 0)
+        thresholdFilter?.setValue(rVector, forKey: "inputRVector")
+        thresholdFilter?.setValue(gVector, forKey: "inputGVector")
+        thresholdFilter?.setValue(bVector, forKey: "inputBVector")
+        thresholdFilter?.setValue(aVector, forKey: "inputAVector")
+        thresholdFilter?.setValue(biasVector, forKey: "inputBiasVector")
+        
+        guard let highlights = thresholdFilter?.outputImage else { return inputImage }
+        
+        // 2. 柔和擴散光暈
+        let blurSigma = 14.0 + mistFraction * 32.0
+        let blurredHighlights = highlights.clampedToExtent().applyingGaussianBlur(sigma: blurSigma).cropped(to: ciInput.extent)
+        
+        // 3. Screen 疊加回原圖
+        guard let screenFilter = CIFilter(name: "CIScreenBlendMode") else { return inputImage }
+        screenFilter.setValue(blurredHighlights, forKey: kCIInputImageKey)
+        screenFilter.setValue(ciInput, forKey: kCIInputBackgroundImageKey)
+        
+        guard let blendedOutput = screenFilter.outputImage,
+              let cgImage = self.ciContext.createCGImage(blendedOutput, from: ciInput.extent) else {
+            return inputImage
+        }
+        
+        return UIImage(cgImage: cgImage, scale: inputImage.scale, orientation: inputImage.imageOrientation)
+    }
+    
     // MARK: - AF-C 連續自動對焦與 AF-S 單次對焦
     
     private func applyFocusMode() {
@@ -2284,6 +2419,17 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
         if thumbSource == nil {
             thumbSource = UIImage(data: photoData)
         }
+        
+        var finalPhotoData = photoData
+        let currentMist = self.blackMistIntensity
+        if !isRaw, currentMist > 0, let srcImg = thumbSource {
+            let mistImg = self.applyBlackMistFilter(to: srcImg, intensity: currentMist)
+            thumbSource = mistImg
+            if let mistData = mistImg.jpegData(compressionQuality: 0.96) {
+                finalPhotoData = mistData
+            }
+        }
+        
         if let src = thumbSource {
             let normalizedThumb = self.renderNormalizedPreviewImage(from: src)
             DispatchQueue.main.async {
@@ -2309,10 +2455,10 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
                     options.originalFilename = "IMG_\(timestamp).DNG"
                     creationRequest.addResource(with: .photo, data: photoData, options: options)
                 } else {
-                    // 原生滿血高解析度 HEIF (48MP / 24MP)
-                    options.uniformTypeIdentifier = UTType.heic.identifier
-                    options.originalFilename = "IMG_\(timestamp).HEIC"
-                    creationRequest.addResource(with: .photo, data: photoData, options: options)
+                    // 原生滿血高解析度 HEIF (48MP / 24MP，若開啟黑柔濾鏡則套用柔焦光暈)
+                    options.uniformTypeIdentifier = (currentMist > 0) ? UTType.jpeg.identifier : UTType.heic.identifier
+                    options.originalFilename = (currentMist > 0) ? "IMG_\(timestamp).JPG" : "IMG_\(timestamp).HEIC"
+                    creationRequest.addResource(with: .photo, data: finalPhotoData, options: options)
                 }
             } completionHandler: { [weak self] success, err in
                 if let err = err {

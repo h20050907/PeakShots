@@ -167,6 +167,16 @@ struct CameraHUDOverlay: View {
                 .opacity(showGrid ? 1.0 : 0.0)
                 .animation(.easeInOut(duration: 0.25), value: showGrid)
                 
+                // 1.5 黑柔濾鏡 (Black Mist) 觀景窗即時氛圍光暈疊加
+                if camera.blackMistIntensity > 0 {
+                    let mistFraction = Double(camera.blackMistIntensity) / 100.0
+                    Color.white
+                        .opacity(mistFraction * 0.06)
+                        .blendMode(.screen)
+                        .allowsHitTesting(false)
+                        .animation(.easeInOut(duration: 0.25), value: camera.blackMistIntensity)
+                }
+                
                 // 2. 專業電子水平儀 (置於畫面正中央，微距纖細不遮擋)
                 HorizonLevelView()
                 
@@ -181,7 +191,24 @@ struct CameraHUDOverlay: View {
                 
                 // 4. 左上角精簡曝光與相機狀態抬頭顯示
                 VStack {
-                    HStack(spacing: 7) {
+                    HStack(spacing: 6) {
+                        // 風格模式 (STYLE) 專屬標記
+                        if camera.isStyleMode {
+                            HStack(spacing: 2.5) {
+                                Circle()
+                                    .fill(Color.black)
+                                    .frame(width: 3.5, height: 3.5)
+                                Text("STYLE")
+                                    .font(.system(size: 8.5, weight: .black, design: .monospaced))
+                                    .foregroundColor(.black)
+                            }
+                            .padding(.horizontal, 4.5)
+                            .padding(.vertical, 2)
+                            .background(Color.white)
+                            .cornerRadius(3)
+                            .transition(.scale.combined(with: .opacity))
+                        }
+                        
                         // AF 對焦狀態標記 (AF-C 為實心黃底黑字，AF-S 為金邊金字)
                         Text(camera.isContinuousAF ? "AF-C" : "AF-S")
                             .font(.system(size: 8.5, weight: .black, design: .monospaced))
@@ -230,6 +257,50 @@ struct CameraHUDOverlay: View {
                             .background(camera.selectedShutterIndex == 0 ? Color.white.opacity(0.22) : Color.amberGold)
                             .foregroundColor(camera.selectedShutterIndex == 0 ? .white : .black)
                             .cornerRadius(3)
+                        
+                        // 白平衡 (WB) 狀態顯示：
+                        // 自動白平衡 (AWB)：僅顯示 "AWB"，不顯示多餘數值 (符合需求)
+                        // 手動模式 (風格模式調節)：顯示絕對色溫數值 (例如 5200K，若有色調偏移則附帶顯示)
+                        HStack(spacing: 2) {
+                            if camera.isAutoWhiteBalance {
+                                Text("AWB")
+                                    .font(.system(size: 8.5, weight: .heavy, design: .monospaced))
+                                    .foregroundColor(.white.opacity(0.85))
+                            } else {
+                                Text("WB")
+                                    .font(.system(size: 8.0, weight: .bold, design: .monospaced))
+                                    .foregroundColor(.white.opacity(0.55))
+                                Text("\(camera.currentWhiteBalanceKelvin)K")
+                                    .font(.system(size: 10.0, weight: .bold, design: .monospaced))
+                                    .foregroundColor(camera.isStyleMode ? .white : .amberGold)
+                                if camera.currentWhiteBalanceTint != 0 {
+                                    Text(String(format: "%+d", camera.currentWhiteBalanceTint))
+                                        .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                                        .foregroundColor(camera.currentWhiteBalanceTint > 0 ? Color(red: 255/255, green: 75/255, blue: 110/255) : Color(red: 50/255, green: 220/255, blue: 100/255))
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 4.5)
+                        .padding(.vertical, 2)
+                        .background(Color.white.opacity(camera.isAutoWhiteBalance ? 0.14 : 0.22))
+                        .cornerRadius(3)
+                        
+                        // 黑柔濾鏡強度顯示 (若 > 0%)
+                        if camera.blackMistIntensity > 0 {
+                            HStack(spacing: 2.5) {
+                                Image(systemName: "sparkles")
+                                    .font(.system(size: 7.5, weight: .bold))
+                                Text("MIST \(camera.blackMistIntensity)%")
+                                    .font(.system(size: 8.5, weight: .black, design: .monospaced))
+                            }
+                            .padding(.horizontal, 4.5)
+                            .padding(.vertical, 2)
+                            .background(Color.white.opacity(0.24))
+                            .foregroundColor(.white)
+                            .cornerRadius(3)
+                            .shadow(color: .white.opacity(Double(camera.blackMistIntensity) / 100.0 * 0.7), radius: 3)
+                            .transition(.scale.combined(with: .opacity))
+                        }
                         
                         // 快門速度
                         HStack(spacing: 2) {

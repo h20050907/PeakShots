@@ -18,13 +18,28 @@ struct MainCameraView: View {
     ]
     @State private var evIndex = 9 // 預設 0.0 EV
     
+    // 風格模式 (Style Mode) 刻度陣列
+    // 色溫與色調相對檔位 (-20 ... AUTO ... +20)
+    private let relativeTempItems: [String] = (-20...20).map { $0 == 0 ? "AUTO" : String(format: "%+d", $0) }
+    private let relativeTintItems: [String] = (-20...20).map { $0 == 0 ? "AUTO" : String(format: "%+d", $0) }
+    // 黑柔濾鏡強度刻度 (0% ~ 100%)
+    private let blackMistItems: [String] = (0...10).map { "\($0 * 10)%" }
+    
     var body: some View {
         GeometryReader { geo in
             let fullHeight = geo.size.height
             let viewfinderWidth = fullHeight * (4.0 / 3.0)
             
             ZStack {
-                Color.black.ignoresSafeArea(.all)
+                Color.black
+                    .ignoresSafeArea(.all)
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) {
+                        HapticService.shared.buttonTap()
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                            camera.isStyleMode.toggle()
+                        }
+                    }
                 
                 HStack(alignment: .center, spacing: 8) {
                     // =====================================================
@@ -52,17 +67,72 @@ struct MainCameraView: View {
                             )
                         }
                         
-                        // (3) 左側快門速度滾輪 (SHUTTER：一指單次滑動即可從 1/8000 直達 1s)
-                        DialWheelView(
-                            title: "SHUTTER",
-                            items: CameraManager.shutterSpeeds.map { $0.title },
-                            selectedIndex: $shutterIndex,
-                            defaultIndex: 0,
-                            wheelHeight: camera.showHistogram ? 130.0 : 170.0,
-                            onSelectionChanged: { newIdx in
-                                camera.selectedShutterIndex = newIdx
+                        // (3) 左側滾輪區：
+                        // 標準模式下為快門速度滾輪 (SHUTTER)；
+                        // 風格模式下左右分裂為「色溫 (TEMP)」與「色調 (TINT)」雙滾輪
+                        if !camera.isStyleMode {
+                            DialWheelView(
+                                title: "SHUTTER",
+                                items: CameraManager.shutterSpeeds.map { $0.title },
+                                selectedIndex: $shutterIndex,
+                                defaultIndex: 0,
+                                wheelHeight: camera.showHistogram ? 130.0 : 170.0,
+                                onSelectionChanged: { newIdx in
+                                    camera.selectedShutterIndex = newIdx
+                                }
+                            )
+                            .transition(.asymmetric(insertion: .scale(scale: 0.92).combined(with: .opacity), removal: .scale(scale: 0.92).combined(with: .opacity)))
+                        } else {
+                            HStack(spacing: 3) {
+                                // 左：色溫 (TEMP: 藍 <-> 黃)
+                                DialWheelView(
+                                    title: "TEMP",
+                                    items: relativeTempItems,
+                                    selectedIndex: $camera.relativeTempIndex,
+                                    defaultIndex: 20,
+                                    wheelHeight: camera.showHistogram ? 130.0 : 170.0,
+                                    customWidth: 41.5,
+                                    accentColor: .white,
+                                    secondaryColorForIndex: { idx in
+                                        if idx < 20 {
+                                            return Color(red: 77/255, green: 166/255, blue: 255/255) // 藍色
+                                        } else if idx > 20 {
+                                            return Color(red: 255/255, green: 179/255, blue: 0/255)  // 黃色
+                                        } else {
+                                            return .white // AUTO
+                                        }
+                                    },
+                                    onSelectionChanged: { newIdx in
+                                        camera.setRelativeTemperature(index: newIdx)
+                                    }
+                                )
+                                
+                                // 右：色調 (TINT: 綠 <-> 品紅/紅)
+                                DialWheelView(
+                                    title: "TINT",
+                                    items: relativeTintItems,
+                                    selectedIndex: $camera.relativeTintIndex,
+                                    defaultIndex: 20,
+                                    wheelHeight: camera.showHistogram ? 130.0 : 170.0,
+                                    customWidth: 41.5,
+                                    accentColor: .white,
+                                    secondaryColorForIndex: { idx in
+                                        if idx < 20 {
+                                            return Color(red: 0/255, green: 230/255, blue: 118/255) // 綠色
+                                        } else if idx > 20 {
+                                            return Color(red: 255/255, green: 45/255, blue: 85/255)  // 品紅/紅
+                                        } else {
+                                            return .white // AUTO
+                                        }
+                                    },
+                                    onSelectionChanged: { newIdx in
+                                        camera.setRelativeTint(index: newIdx)
+                                    }
+                                )
                             }
-                        )
+                            .frame(width: 86)
+                            .transition(.asymmetric(insertion: .scale(scale: 0.92).combined(with: .opacity), removal: .scale(scale: 0.92).combined(with: .opacity)))
+                        }
                         
                         // (4) 外層快速模式列 1：HEIF / ProRAW + 畫質模式 (STD / HI-RES)
                         HStack(spacing: 4) {
@@ -191,28 +261,53 @@ struct MainCameraView: View {
                     .clipped()
                     .overlay(
                         Rectangle()
-                            .stroke(Color.white.opacity(0.18), lineWidth: 0.8)
+                            .stroke(camera.isStyleMode ? Color.white.opacity(0.35) : Color.white.opacity(0.18), lineWidth: 0.8)
                     )
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) {
+                        HapticService.shared.buttonTap()
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                            camera.isStyleMode.toggle()
+                        }
+                    }
                     
                     Spacer(minLength: 0)
                     
                     // =====================================================
-                    // 3. 右側控制區：曝光補償滾輪 (EXP EV) + 垂直居中焦段切換欄與相簿瀏覽縮圖
+                    // 3. 右側控制區：曝光補償滾輪 (EXP EV) / 黑柔調節 (MIST) + 垂直居中焦段切換欄與相簿瀏覽縮圖
                     // =====================================================
                     HStack(alignment: .center, spacing: 9) {
-                        // 曝光補償滾輪 (EXP EV)
+                        // 曝光補償滾輪 (EXP EV) / 黑柔濾鏡滾輪 (MIST)
                         VStack {
                             Spacer(minLength: 0)
-                            DialWheelView(
-                                title: "EXP EV",
-                                items: evValues.map { String(format: "%+.1f", $0) },
-                                selectedIndex: $evIndex,
-                                defaultIndex: 9,
-                                onSelectionChanged: { newIdx in
-                                    let bias = evValues[newIdx]
-                                    camera.setExposureCompensation(ev: bias)
-                                }
-                            )
+                            if !camera.isStyleMode {
+                                DialWheelView(
+                                    title: "EXP EV",
+                                    items: evValues.map { String(format: "%+.1f", $0) },
+                                    selectedIndex: $evIndex,
+                                    defaultIndex: 9,
+                                    onSelectionChanged: { newIdx in
+                                        let bias = evValues[newIdx]
+                                        camera.setExposureCompensation(ev: bias)
+                                    }
+                                )
+                                .transition(.asymmetric(insertion: .scale(scale: 0.92).combined(with: .opacity), removal: .scale(scale: 0.92).combined(with: .opacity)))
+                            } else {
+                                DialWheelView(
+                                    title: "MIST",
+                                    items: blackMistItems,
+                                    selectedIndex: $camera.blackMistIndex,
+                                    defaultIndex: 0,
+                                    accentColor: .white,
+                                    glowIntensityForIndex: { idx in
+                                        CGFloat(idx) / 10.0
+                                    },
+                                    onSelectionChanged: { newIdx in
+                                        camera.setBlackMist(index: newIdx)
+                                    }
+                                )
+                                .transition(.asymmetric(insertion: .scale(scale: 0.92).combined(with: .opacity), removal: .scale(scale: 0.92).combined(with: .opacity)))
+                            }
                             Spacer(minLength: 0)
                         }
                         

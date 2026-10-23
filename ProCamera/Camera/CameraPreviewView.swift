@@ -8,6 +8,7 @@ struct CameraPreviewView: UIViewRepresentable {
     class VideoPreviewUIView: UIView {
         var onHardwareCapture: (() -> Void)?
         var onTapFocus: ((CGPoint, CGPoint) -> Void)?
+        var onDoubleTap: (() -> Void)?
         private var eventInteraction: AVCaptureEventInteraction?
         
         override class var layerClass: AnyClass {
@@ -41,13 +42,25 @@ struct CameraPreviewView: UIViewRepresentable {
             
             // 2. 點擊觀景窗任意位置進行對焦
             let tapGesture = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
+            tapGesture.numberOfTapsRequired = 1
+            
+            // 3. 連點兩下切換風格模式 (Style Mode)
+            let doubleTapGesture = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
+            doubleTapGesture.numberOfTapsRequired = 2
+            tapGesture.require(toFail: doubleTapGesture)
+            
             addGestureRecognizer(tapGesture)
+            addGestureRecognizer(doubleTapGesture)
         }
         
         @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
             let layerPoint = recognizer.location(in: self)
             let devicePoint = videoPreviewLayer.captureDevicePointConverted(fromLayerPoint: layerPoint)
             onTapFocus?(devicePoint, layerPoint)
+        }
+        
+        @objc private func handleDoubleTap(_ recognizer: UITapGestureRecognizer) {
+            onDoubleTap?()
         }
         
         override func layoutSubviews() {
@@ -70,6 +83,14 @@ struct CameraPreviewView: UIViewRepresentable {
         
         view.onTapFocus = { [weak camera] devicePoint, viewPoint in
             camera?.setFocus(at: devicePoint, viewPoint: viewPoint)
+        }
+        
+        view.onDoubleTap = { [weak camera] in
+            guard let camera = camera else { return }
+            HapticService.shared.buttonTap()
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                camera.isStyleMode.toggle()
+            }
         }
         
         DispatchQueue.main.async {

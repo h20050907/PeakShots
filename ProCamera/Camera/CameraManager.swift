@@ -523,11 +523,15 @@ final class CameraManager: NSObject, ObservableObject {
                 // 2. 鎖定鏡頭最大支援尺寸 (5712x4284 或 8064x6048) 與 ProRAW 管線
                 self.configureBestFormatAndDimensions(for: videoDevice)
                 
-                // 3. 即時影像資料流輸出 (即時曝光直方圖 Histogram)
+                // 3. 即時影像資料流輸出 (即時曝光直方圖 Histogram 與黑柔預覽)
                 self.videoDataOutput.alwaysDiscardsLateVideoFrames = true
                 self.videoDataOutput.videoSettings = [
                     kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
                 ]
+                if self.videoDataOutput.automaticallyConfiguresOutputBufferDimensions {
+                    self.videoDataOutput.automaticallyConfiguresOutputBufferDimensions = false
+                    self.videoDataOutput.deliversPreviewSizedOutputBuffers = true
+                }
                 self.videoDataOutput.setSampleBufferDelegate(self, queue: self.histogramQueue)
                 if self.session.canAddOutput(self.videoDataOutput) {
                     self.session.addOutput(self.videoDataOutput)
@@ -754,6 +758,10 @@ final class CameraManager: NSObject, ObservableObject {
     private func zoomFactor(forMM mm: CGFloat, on device: AVCaptureDevice) -> CGFloat {
         switch device.deviceType {
         case .builtInUltraWideCamera:
+            if mm >= 25.5 {
+                // 26mm 微距：鎖定在 1.99x (微距視野完全一致，但絕不踩到 48MP 感光元件 2.0x upscaleThreshold 臨界點，徹底消除 ISP 畸變網格管線重組跳動)
+                return 1.99
+            }
             return max(1.0, mm / max(1.0, ultraWideBaseMM))
         case .builtInWideAngleCamera:
             return max(1.0, mm / max(1.0, wideBaseMM))
@@ -1535,9 +1543,13 @@ final class CameraManager: NSObject, ObservableObject {
             }
             
             if self.isContinuousAF && device.isFocusModeSupported(.continuousAutoFocus) {
-                device.focusMode = .continuousAutoFocus
+                if device.focusMode != .continuousAutoFocus {
+                    device.focusMode = .continuousAutoFocus
+                }
             } else if !self.isContinuousAF && device.isFocusModeSupported(.autoFocus) {
-                device.focusMode = .autoFocus
+                if device.focusMode != .autoFocus {
+                    device.focusMode = .autoFocus
+                }
             }
             
             // 若目前是 AUTO 快門模式，但硬體感光元件處於 custom 手動曝光殘留狀態，立即強制重設回連續自動曝光！

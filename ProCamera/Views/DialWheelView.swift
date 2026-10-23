@@ -99,26 +99,8 @@ struct DialWheelView: View {
                                 : AnyShapeStyle(dragStartFloatIndex != nil ? activeAccentColor.opacity(0.80) : Color.white.opacity(0.16)),
                                 lineWidth: dragStartFloatIndex != nil ? 1.2 : 1.0
                             )
-                            .shadow(color: (dragStartFloatIndex != nil && topGlowColor == nil) ? activeAccentColor.opacity(0.55) : Color.clear, radius: 8)
+                            .shadow(color: (dragStartFloatIndex != nil && topGlowColor == nil) ? activeAccentColor.opacity(0.45) : Color.clear, radius: 7)
                     )
-                
-                // 拖曳調整時轉盤左右兩側高亮光暈效果 (EV/快門琥珀黃光，黑柔白光)
-                if topGlowColor == nil {
-                    HStack {
-                        RoundedRectangle(cornerRadius: 1.5)
-                            .fill(activeAccentColor)
-                            .frame(width: 2.2, height: wheelHeight * 0.44)
-                            .shadow(color: activeAccentColor.opacity(0.9), radius: 6, x: 1, y: 0)
-                        Spacer()
-                        RoundedRectangle(cornerRadius: 1.5)
-                            .fill(activeAccentColor)
-                            .frame(width: 2.2, height: wheelHeight * 0.44)
-                            .shadow(color: activeAccentColor.opacity(0.9), radius: 6, x: -1, y: 0)
-                    }
-                    .opacity(dragStartFloatIndex != nil ? 1.0 : 0.0)
-                    .animation(.easeInOut(duration: 0.16), value: dragStartFloatIndex != nil)
-                    .allowsHitTesting(false)
-                }
                 
                 // 中央指示窗與指針 (黑柔時往 100% 呈現呼吸柔焦光暈)
                 HStack(spacing: 0) {
@@ -145,8 +127,11 @@ struct DialWheelView: View {
                     ForEach(0..<items.count, id: \.self) { idx in
                         let floatDist = abs(CGFloat(idx) - activeFloatIndex)
                         let isSelected = (idx == selectedIndex)
-                        let proximity = max(0.0, 1.0 - floatDist / 2.5)
-                        let itemColor = secondaryColorForIndex?(idx) ?? (isSelected ? activeAccentColor : Color.white.opacity(0.24 + 0.38 * proximity))
+                        // 漸進式深度衰減：距離中心愈遠，刻度透明度與尺寸自然淡出至極暗，營造實體 3D 滾筒深度
+                        let proximity = max(0.0, 1.0 - floatDist / 2.8)
+                        let textOpacity = isSelected ? 1.0 : max(0.04, 0.72 * pow(proximity, 1.25))
+                        let tickOpacity = isSelected ? 1.0 : max(0.03, 0.60 * pow(proximity, 1.25))
+                        let itemColor = secondaryColorForIndex?(idx) ?? (isSelected ? activeAccentColor : Color.white.opacity(tickOpacity))
                         let itemGlow = glowIntensityForIndex?(idx) ?? 0.0
                         
                         HStack(spacing: isCompact ? 4 : 7) {
@@ -161,7 +146,7 @@ struct DialWheelView: View {
                                 .font(.system(size: isCompact ? (isSelected ? 10.5 : 9.5) : (isSelected ? 13.5 : 12.0),
                                               weight: isSelected ? .bold : .medium,
                                               design: .monospaced))
-                                .foregroundColor(isSelected ? itemColor : Color.white.opacity(0.32 + 0.48 * proximity))
+                                .foregroundColor(isSelected ? itemColor : Color.white.opacity(textOpacity))
                                 .shadow(color: itemColor.opacity(itemGlow * 0.95), radius: itemGlow * 8.0)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
@@ -176,6 +161,7 @@ struct DialWheelView: View {
                 .allowsHitTesting(false)
                 
                 // 上下邊緣光暈漸層與立體圓柱遮罩 (上下漸層變暗，3D 滾筒深度立體感)
+                let maskHeight = wheelHeight * 0.42
                 VStack {
                     if let topGlow = topGlowColor {
                         LinearGradient(
@@ -187,14 +173,15 @@ struct DialWheelView: View {
                     } else {
                         LinearGradient(
                             stops: [
-                                .init(color: Color.black.opacity(0.96), location: 0.0),
-                                .init(color: Color.black.opacity(0.72), location: 0.45),
+                                .init(color: Color.black.opacity(0.98), location: 0.0),
+                                .init(color: Color.black.opacity(0.85), location: 0.35),
+                                .init(color: Color.black.opacity(0.35), location: 0.72),
                                 .init(color: Color.clear, location: 1.0)
                             ],
                             startPoint: .top,
                             endPoint: .bottom
                         )
-                        .frame(height: 54)
+                        .frame(height: maskHeight)
                     }
                     
                     Spacer()
@@ -210,13 +197,14 @@ struct DialWheelView: View {
                         LinearGradient(
                             stops: [
                                 .init(color: Color.clear, location: 0.0),
-                                .init(color: Color.black.opacity(0.72), location: 0.55),
-                                .init(color: Color.black.opacity(0.96), location: 1.0)
+                                .init(color: Color.black.opacity(0.35), location: 0.28),
+                                .init(color: Color.black.opacity(0.85), location: 0.65),
+                                .init(color: Color.black.opacity(0.98), location: 1.0)
                             ],
                             startPoint: .top,
                             endPoint: .bottom
                         )
-                        .frame(height: 54)
+                        .frame(height: maskHeight)
                     }
                 }
                 .allowsHitTesting(false)

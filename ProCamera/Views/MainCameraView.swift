@@ -116,7 +116,7 @@ struct MainCameraView: View {
                                 }
                                 .buttonStyle(.plain)
                                 
-                                DialWheelView(
+                                ExposureDialWheelView(
                                     title: "",
                                     items: CameraManager.shutterSpeeds.map { $0.title },
                                     selectedIndex: $shutterIndex,
@@ -398,7 +398,7 @@ struct MainCameraView: View {
                                     }
                                     .buttonStyle(.plain)
                                     
-                                    DialWheelView(
+                                    ExposureDialWheelView(
                                         title: "",
                                         items: evValues.map { String(format: "%+.1f", $0) },
                                         selectedIndex: $evIndex,

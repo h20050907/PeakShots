@@ -15,6 +15,7 @@
 		1006 /* CameraHUDOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2006 /* CameraHUDOverlay.swift */; };
 		1007 /* MainCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2007 /* MainCameraView.swift */; };
 		1008 /* HapticService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2008 /* HapticService.swift */; };
+		1011 /* ExposureDialWheelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2011 /* ExposureDialWheelView.swift */; };
 		1009 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2009 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -30,6 +31,7 @@
 		2008 /* HapticService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HapticService.swift; sourceTree = "<group>"; };
 		2009 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		2010 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		2011 /* ExposureDialWheelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExposureDialWheelView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -86,6 +88,7 @@
 			children = (
 				2007 /* MainCameraView.swift */,
 				2004 /* DialWheelView.swift */,
+				2011 /* ExposureDialWheelView.swift */,
 				2005 /* FocalLengthPickerView.swift */,
 				2006 /* CameraHUDOverlay.swift */,
 			);
@@ -177,6 +180,7 @@
 				1006 /* CameraHUDOverlay.swift in Sources */,
 				1007 /* MainCameraView.swift in Sources */,
 				1008 /* HapticService.swift in Sources */,
+				1011 /* ExposureDialWheelView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -42,10 +42,10 @@ struct ExposureDialWheelBase: View {
                         lineWidth: isDragging ? 1.4 : 1.0
                     )
                     .shadow(color: (isDragging && topGlowColor == nil) ? accentColor.opacity(0.55) : Color.clear, radius: 8)
+                    .animation(.easeInOut(duration: 0.22), value: isDragging)
             )
             .frame(width: width, height: height)
             .clipShape(RoundedRectangle(cornerRadius: 13))
-            .transaction { $0.animation = nil }
     }
 }
 
@@ -104,6 +104,7 @@ struct ExposureDialWheelView: View {
     @State private var continuousIndex: CGFloat? = nil
     @State private var dragStartFloatIndex: CGFloat? = nil
     @State private var lastContinuousFloat: CGFloat? = nil
+    @State private var isTouched: Bool = false
     
     // 每個刻度的視覺高度間距與滑動靈敏度
     private let itemSpacing: CGFloat = 26.0
@@ -115,7 +116,7 @@ struct ExposureDialWheelView: View {
         let finalWidth = customWidth ?? 100.0
         let activeAccentColor = secondaryColorForIndex?(selectedIndex) ?? accentColor
         let selectedGlow = glowIntensityForIndex?(selectedIndex) ?? 0.0
-        let isDragging = (dragStartFloatIndex != nil)
+        let isDragging = isTouched
         let activeGlow = max(selectedGlow, isDragging ? 0.90 : 0.0)
         
         VStack(spacing: 2) {
@@ -181,6 +182,7 @@ struct ExposureDialWheelView: View {
                         .stroke(activeAccentColor.opacity(isDragging ? 0.70 : 0.45), lineWidth: isDragging ? 1.0 : 0.8)
                 )
                 .shadow(color: activeAccentColor.opacity(activeGlow * 0.85), radius: activeGlow * 7.0)
+                .animation(.easeInOut(duration: 0.22), value: isTouched)
                 
                 // 滾輪刻度列表
                 let centerCalculation = (CGFloat(items.count - 1) / 2.0 - activeFloatIndex) * itemSpacing
@@ -253,6 +255,19 @@ struct ExposureDialWheelView: View {
             }
             .frame(width: finalWidth, height: wheelHeight)
             .clipShape(RoundedRectangle(cornerRadius: 13))
+            .overlay(
+                Group {
+                    if isChromeHidden {
+                        RoundedRectangle(cornerRadius: 13)
+                            .stroke(
+                                activeAccentColor.opacity(isTouched ? 0.85 : 0.0),
+                                lineWidth: isTouched ? 1.4 : 1.0
+                            )
+                            .shadow(color: isTouched ? activeAccentColor.opacity(0.55) : Color.clear, radius: 8)
+                            .animation(.easeInOut(duration: 0.22), value: isTouched)
+                    }
+                }
+            )
             .contentShape(RoundedRectangle(cornerRadius: 13))
             .onChange(of: externalValue) { _, newValue in
                 guard dragStartFloatIndex == nil, let v = newValue else { return }
@@ -272,6 +287,9 @@ struct ExposureDialWheelView: View {
                             let initial = continuousIndex ?? CGFloat(selectedIndex)
                             dragStartFloatIndex = initial
                             lastContinuousFloat = initial
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                isTouched = true
+                            }
                         }
                         guard let startFloat = dragStartFloatIndex else { return }
                         
@@ -323,6 +341,9 @@ struct ExposureDialWheelView: View {
                         let startFloat = dragStartFloatIndex ?? CGFloat(selectedIndex)
                         dragStartFloatIndex = nil
                         lastContinuousFloat = nil
+                        withAnimation(.easeInOut(duration: 0.25)) {
+                            isTouched = false
+                        }
                         
                         let totalDrag = hypot(value.translation.width, value.translation.height)
                         if totalDrag < 4.0 {

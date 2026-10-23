@@ -343,7 +343,7 @@ struct MainCameraView: View {
                     .clipped()
                     .overlay(
                         Rectangle()
-                            .stroke(camera.isStyleMode ? Color.white.opacity(0.35) : Color.white.opacity(0.18), lineWidth: 0.8)
+                            .stroke(Color.white.opacity(0.18), lineWidth: 0.8)
                     )
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) {

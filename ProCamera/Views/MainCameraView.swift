@@ -65,7 +65,7 @@ struct MainCameraView: View {
                     //    時間與電量 -> 直方圖 -> 快門/WB滾輪 (ZStack 零尺寸位移無縫切換) -> 快速按鈕列
                     // =====================================================
                     VStack(spacing: 0) {
-                        Spacer(minLength: 4)
+                        Spacer(minLength: 0)
                         
                         // (1) 時間與電量顯示 (一上一下垂直排列，位於直方圖正上方)
                         SystemStatusBarView()
@@ -78,17 +78,17 @@ struct MainCameraView: View {
                                 isHighlightClipped: camera.isHighlightClipped,
                                 customWidth: 102
                             )
-                            .padding(.top, 5)
+                            .padding(.top, 4)
                         }
                         
-                        Spacer(minLength: 6)
+                        Spacer(minLength: 4)
                         
                         // (3) 左側滾輪區 (ZStack 疊加，尺寸、位置與邊框 100% 絕對一致，模式切換零位移)：
                         // 標準模式下為快門速度滾輪 (SHUTTER)；
                         // 風格模式下為色溫 (TEMP) 與色調 (TINT) 雙滾輪，兩端具備強烈漫射光暈
                         ZStack {
                             // [標準模式] 快門速度滾輪
-                            VStack(spacing: 4) {
+                            VStack(spacing: 2) {
                                 Button(action: {
                                     if shutterIndex != 0 {
                                         HapticService.shared.opticalDetent()
@@ -105,11 +105,11 @@ struct MainCameraView: View {
                                             .tracking(1.0)
                                         if shutterIndex != 0 {
                                             Image(systemName: "arrow.counterclockwise")
-                                                .font(.system(size: 9, weight: .bold))
+                                                .font(.system(size: 8.5, weight: .bold))
                                                 .foregroundColor(.amberGold.opacity(0.85))
                                         }
                                     }
-                                    .frame(width: 102, height: 24)
+                                    .frame(width: 102, height: 15)
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
@@ -128,12 +128,12 @@ struct MainCameraView: View {
                                     }
                                 )
                             }
-                            .frame(width: 102, height: 28.0 + leftWheelHeight)
+                            .frame(width: 102, height: 17.0 + leftWheelHeight)
                             .opacity(camera.isStyleMode ? 0.0 : 1.0)
                             .allowsHitTesting(!camera.isStyleMode)
                             
                             // [風格模式] 白平衡雙滾輪 (左 TEMP 藍/橘光暈，右 TINT 綠/粉光暈)
-                            VStack(spacing: 4) {
+                            VStack(spacing: 2) {
                                 Button(action: {
                                     if !camera.isAutoWhiteBalance {
                                         HapticService.shared.opticalDetent()
@@ -149,11 +149,11 @@ struct MainCameraView: View {
                                             .tracking(1.0)
                                         if !camera.isAutoWhiteBalance {
                                             Image(systemName: "arrow.counterclockwise")
-                                                .font(.system(size: 9, weight: .bold))
+                                                .font(.system(size: 8.5, weight: .bold))
                                                 .foregroundColor(.white.opacity(0.85))
                                         }
                                     }
-                                    .frame(width: 102, height: 24)
+                                    .frame(width: 102, height: 15)
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
@@ -197,17 +197,14 @@ struct MainCameraView: View {
                                 }
                                 .frame(width: 102)
                             }
-                            .frame(width: 102, height: 28.0 + leftWheelHeight)
+                            .frame(width: 102, height: 17.0 + leftWheelHeight)
                             .opacity(camera.isStyleMode ? 1.0 : 0.0)
                             .allowsHitTesting(camera.isStyleMode)
                         }
-                        .frame(width: 102, height: 28.0 + leftWheelHeight)
+                        .frame(width: 102, height: 17.0 + leftWheelHeight)
                         .animation(.easeInOut(duration: 0.22), value: camera.isStyleMode)
                         
-                        // 轉盤與左下四顆按鈕之間提供充分呼吸間距，徹底解決擁擠誤觸問題
-                        Spacer(minLength: 16)
-                        
-                        // (4) 外層快速模式按鈕群 (左下 4 個按鈕：2x2 排列，沉底佈局)
+                        // (4) 外層快速模式按鈕群 (左下 4 個按鈕：2x2 排列，與轉盤維持緊湊舒適的 10pt 間距)
                         VStack(spacing: 5) {
                             // 列 1：HEIF / ProRAW + 畫質模式 (STD / HI-RES) (放大按鈕)
                             HStack(spacing: 5) {
@@ -305,8 +302,9 @@ struct MainCameraView: View {
                                 .buttonStyle(.plain)
                             }
                         }
+                        .padding(.top, 10)
                         
-                        Spacer(minLength: 6)
+                        Spacer(minLength: 0)
                     }
                     .frame(width: 102)
                     .frame(maxHeight: fullHeight)
@@ -367,8 +365,8 @@ struct MainCameraView: View {
                             Spacer(minLength: 0)
                             
                             ZStack {
-                                // [標準模式] 曝光補償滾輪 (EXP EV)
-                                VStack(spacing: 4) {
+                                // [標準模式] 曝光補償滾輪 (EV)
+                                VStack(spacing: 2) {
                                     Button(action: {
                                         if evIndex != 9 {
                                             HapticService.shared.opticalDetent()
@@ -385,11 +383,11 @@ struct MainCameraView: View {
                                                 .tracking(1.0)
                                             if evIndex != 9 {
                                                 Image(systemName: "arrow.counterclockwise")
-                                                    .font(.system(size: 9, weight: .bold))
+                                                    .font(.system(size: 8.5, weight: .bold))
                                                     .foregroundColor(.amberGold.opacity(0.85))
                                             }
                                         }
-                                        .frame(width: 102, height: 24)
+                                        .frame(width: 102, height: 15)
                                         .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
@@ -409,12 +407,12 @@ struct MainCameraView: View {
                                         }
                                     )
                                 }
-                                .frame(width: 102, height: 202.0)
+                                .frame(width: 102, height: 191.0)
                                 .opacity(camera.isStyleMode ? 0.0 : 1.0)
                                 .allowsHitTesting(!camera.isStyleMode)
                                 
                                 // [風格模式] 黑柔調節 (MIST) (尺寸與 EV 轉盤 100% 絕對一致)
-                                VStack(spacing: 4) {
+                                VStack(spacing: 2) {
                                     Button(action: {
                                         if camera.blackMistIntensity != 0 {
                                             HapticService.shared.opticalDetent()
@@ -430,11 +428,11 @@ struct MainCameraView: View {
                                                 .tracking(1.0)
                                             if camera.blackMistIntensity != 0 {
                                                 Image(systemName: "arrow.counterclockwise")
-                                                    .font(.system(size: 9, weight: .bold))
+                                                    .font(.system(size: 8.5, weight: .bold))
                                                     .foregroundColor(.white.opacity(0.85))
                                             }
                                         }
-                                        .frame(width: 102, height: 24)
+                                        .frame(width: 102, height: 15)
                                         .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
@@ -459,11 +457,11 @@ struct MainCameraView: View {
                                         dragSensitivity: 13.0
                                     )
                                 }
-                                .frame(width: 102, height: 202.0)
+                                .frame(width: 102, height: 191.0)
                                 .opacity(camera.isStyleMode ? 1.0 : 0.0)
                                 .allowsHitTesting(camera.isStyleMode)
                             }
-                            .frame(width: 102, height: 202.0)
+                            .frame(width: 102, height: 191.0)
                             .animation(.easeInOut(duration: 0.22), value: camera.isStyleMode)
                             
                             Spacer(minLength: 0)

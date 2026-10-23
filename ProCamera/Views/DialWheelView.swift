@@ -36,7 +36,7 @@ struct DialWheelView: View {
         let activeAccentColor = secondaryColorForIndex?(selectedIndex) ?? accentColor
         let selectedGlow = glowIntensityForIndex?(selectedIndex) ?? 0.0
         
-        VStack(spacing: 4) {
+        VStack(spacing: 2) {
             // 轉盤名稱標題 (點擊標題可快速歸零至預設檔位：AUTO 或 0.0 EV / 0% MIST)
             if showTitle && !title.isEmpty {
                 Button(action: {
@@ -56,11 +56,11 @@ struct DialWheelView: View {
                             .tracking(isCompact ? 0.5 : 1.0)
                         if selectedIndex != defaultIndex {
                             Image(systemName: "arrow.counterclockwise")
-                                .font(.system(size: isCompact ? 7.5 : 9, weight: .bold))
+                                .font(.system(size: isCompact ? 7.5 : 8.5, weight: .bold))
                                 .foregroundColor(activeAccentColor.opacity(0.85))
                         }
                     }
-                    .frame(height: 24)
+                    .frame(height: 15)
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
                 }

@@ -63,8 +63,35 @@ struct CameraPreviewView: UIViewRepresentable {
             onDoubleTap?()
         }
         
+        // 黑柔濾鏡即時預覽層：顯示「原圖 + 高光光暈」的合成畫面 (不攔截觸控)
+        private let mistLayer: CALayer = {
+            let l = CALayer()
+            l.contentsGravity = .resizeAspect
+            l.isHidden = true
+            l.masksToBounds = true
+            return l
+        }()
+        
+        func setMistImage(_ image: CGImage?) {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            if mistLayer.superlayer == nil {
+                mistLayer.frame = bounds
+                layer.addSublayer(mistLayer)
+            }
+            if let image = image {
+                mistLayer.contents = image
+                mistLayer.isHidden = false
+            } else {
+                mistLayer.isHidden = true
+                mistLayer.contents = nil
+            }
+            CATransaction.commit()
+        }
+        
         override func layoutSubviews() {
             super.layoutSubviews()
+            mistLayer.frame = bounds
             videoPreviewLayer.frame = bounds
             // 保持原生 4:3 完整感光元件畫幅，不裁切畫面
             videoPreviewLayer.videoGravity = .resizeAspect
@@ -91,6 +118,10 @@ struct CameraPreviewView: UIViewRepresentable {
             withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
                 camera.isStyleMode.toggle()
             }
+        }
+        
+        camera.mistPreviewHandler = { [weak view] image in
+            view?.setMistImage(image)
         }
         
         DispatchQueue.main.async {

@@ -81,8 +81,8 @@ final class HorizonLevelMonitor: ObservableObject {
                 }
             }
             
-            self.angleDegrees = deg
-            self.isLevel = level
+            if abs(self.angleDegrees - deg) >= 0.05 { self.angleDegrees = deg }
+            if self.isLevel != level { self.isLevel = level }
         }
     }
     
@@ -166,15 +166,6 @@ struct CameraHUDOverlay: View {
                 .allowsHitTesting(false)
                 .opacity(showGrid ? 1.0 : 0.0)
                 .animation(.easeInOut(duration: 0.25), value: showGrid)
-                
-                // 1.5 黑柔濾鏡 (Black Mist) 觀景窗即時微氛圍
-                if camera.blackMistIntensity > 0 {
-                    let mistFraction = Double(camera.blackMistIntensity) / 100.0
-                    Color(red: 1.0, green: 0.97, blue: 0.92)
-                        .opacity(mistFraction * 0.03)
-                        .blendMode(.screen)
-                        .allowsHitTesting(false)
-                }
                 
                 // 2. 專業電子水平儀 (置於畫面正中央，微距纖細不遮擋)
                 HorizonLevelView()

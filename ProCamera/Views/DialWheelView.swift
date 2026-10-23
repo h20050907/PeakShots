@@ -68,11 +68,11 @@ struct DialWheelView: View {
                     .fill(
                         LinearGradient(
                             stops: [
-                                .init(color: (topGlowColor ?? Color.black).opacity(topGlowColor != nil ? 0.45 : 0.92), location: 0.0),
-                                .init(color: (topGlowColor ?? Color(white: 0.16)).opacity(topGlowColor != nil ? 0.20 : 0.92), location: 0.28),
+                                .init(color: (topGlowColor ?? Color.black).opacity(topGlowColor != nil ? 0.20 : 0.92), location: 0.0),
+                                .init(color: (topGlowColor ?? Color(white: 0.16)).opacity(topGlowColor != nil ? 0.07 : 0.92), location: 0.28),
                                 .init(color: Color(white: 0.12).opacity(0.94), location: 0.50),
-                                .init(color: (bottomGlowColor ?? Color(white: 0.16)).opacity(bottomGlowColor != nil ? 0.20 : 0.92), location: 0.72),
-                                .init(color: (bottomGlowColor ?? Color.black).opacity(bottomGlowColor != nil ? 0.45 : 0.92), location: 1.0)
+                                .init(color: (bottomGlowColor ?? Color(white: 0.16)).opacity(bottomGlowColor != nil ? 0.07 : 0.92), location: 0.72),
+                                .init(color: (bottomGlowColor ?? Color.black).opacity(bottomGlowColor != nil ? 0.20 : 0.92), location: 1.0)
                             ],
                             startPoint: .top,
                             endPoint: .bottom
@@ -83,14 +83,14 @@ struct DialWheelView: View {
                             .stroke(
                                 LinearGradient(
                                     stops: [
-                                        .init(color: (topGlowColor ?? Color.white).opacity(topGlowColor != nil ? 0.85 : (dragStartFloatIndex != nil ? 0.55 : 0.16)), location: 0.0),
+                                        .init(color: (topGlowColor ?? Color.white).opacity(topGlowColor != nil ? 0.50 : (dragStartFloatIndex != nil ? 0.55 : 0.16)), location: 0.0),
                                         .init(color: Color.white.opacity(0.12), location: 0.50),
-                                        .init(color: (bottomGlowColor ?? Color.white).opacity(bottomGlowColor != nil ? 0.85 : (dragStartFloatIndex != nil ? 0.55 : 0.16)), location: 1.0)
+                                        .init(color: (bottomGlowColor ?? Color.white).opacity(bottomGlowColor != nil ? 0.50 : (dragStartFloatIndex != nil ? 0.55 : 0.16)), location: 1.0)
                                     ],
                                     startPoint: .top,
                                     endPoint: .bottom
                                 ),
-                                lineWidth: (topGlowColor != nil || bottomGlowColor != nil) ? 1.4 : 1.0
+                                lineWidth: 1.0
                             )
                     )
                 
@@ -153,11 +153,11 @@ struct DialWheelView: View {
                 VStack {
                     if let topGlow = topGlowColor {
                         LinearGradient(
-                            colors: [topGlow.opacity(0.70), topGlow.opacity(0.32), Color.clear],
+                            colors: [topGlow.opacity(0.34), topGlow.opacity(0.12), Color.clear],
                             startPoint: .top,
                             endPoint: .bottom
                         )
-                        .frame(height: 56)
+                        .frame(height: 44)
                     } else {
                         LinearGradient(
                             colors: [Color.black.opacity(0.88), Color.clear],
@@ -171,11 +171,11 @@ struct DialWheelView: View {
                     
                     if let bottomGlow = bottomGlowColor {
                         LinearGradient(
-                            colors: [Color.clear, bottomGlow.opacity(0.32), bottomGlow.opacity(0.70)],
+                            colors: [Color.clear, bottomGlow.opacity(0.12), bottomGlow.opacity(0.34)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
-                        .frame(height: 56)
+                        .frame(height: 44)
                     } else {
                         LinearGradient(
                             colors: [Color.clear, Color.black.opacity(0.88)],
@@ -189,8 +189,6 @@ struct DialWheelView: View {
             }
             .frame(width: finalWidth, height: wheelHeight)
             .clipShape(RoundedRectangle(cornerRadius: 13))
-            .shadow(color: (topGlowColor ?? Color.clear).opacity(0.45), radius: 8, x: 0, y: -2)
-            .shadow(color: (bottomGlowColor ?? Color.clear).opacity(0.45), radius: 8, x: 0, y: 2)
             .contentShape(RoundedRectangle(cornerRadius: 13))
             .highPriorityGesture(
                 DragGesture(minimumDistance: 0)

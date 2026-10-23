@@ -63,14 +63,16 @@ struct DialWheelView: View {
             }
             
             ZStack {
-                // 轉盤金屬感背景底色
+                // 轉盤金屬感背景底色 (在色溫/色調模式下呈現鮮豔飽滿的色彩漸層)
                 RoundedRectangle(cornerRadius: 13)
                     .fill(
                         LinearGradient(
-                            colors: [
-                                Color.black.opacity(0.92),
-                                Color(white: 0.16).opacity(0.92),
-                                Color.black.opacity(0.92)
+                            stops: [
+                                .init(color: (topGlowColor ?? Color.black).opacity(topGlowColor != nil ? 0.45 : 0.92), location: 0.0),
+                                .init(color: (topGlowColor ?? Color(white: 0.16)).opacity(topGlowColor != nil ? 0.20 : 0.92), location: 0.28),
+                                .init(color: Color(white: 0.12).opacity(0.94), location: 0.50),
+                                .init(color: (bottomGlowColor ?? Color(white: 0.16)).opacity(bottomGlowColor != nil ? 0.20 : 0.92), location: 0.72),
+                                .init(color: (bottomGlowColor ?? Color.black).opacity(bottomGlowColor != nil ? 0.45 : 0.92), location: 1.0)
                             ],
                             startPoint: .top,
                             endPoint: .bottom
@@ -79,8 +81,16 @@ struct DialWheelView: View {
                     .overlay(
                         RoundedRectangle(cornerRadius: 13)
                             .stroke(
-                                dragStartFloatIndex != nil ? activeAccentColor.opacity(0.55) : Color.white.opacity(0.16),
-                                lineWidth: 1
+                                LinearGradient(
+                                    stops: [
+                                        .init(color: (topGlowColor ?? Color.white).opacity(topGlowColor != nil ? 0.85 : (dragStartFloatIndex != nil ? 0.55 : 0.16)), location: 0.0),
+                                        .init(color: Color.white.opacity(0.12), location: 0.50),
+                                        .init(color: (bottomGlowColor ?? Color.white).opacity(bottomGlowColor != nil ? 0.85 : (dragStartFloatIndex != nil ? 0.55 : 0.16)), location: 1.0)
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                ),
+                                lineWidth: (topGlowColor != nil || bottomGlowColor != nil) ? 1.4 : 1.0
                             )
                     )
                 
@@ -139,15 +149,15 @@ struct DialWheelView: View {
                 .offset(y: centerCalculation)
                 .allowsHitTesting(false)
                 
-                // 上下邊緣光暈漸層與立體圓柱遮罩
+                // 上下邊緣光暈漸層與立體圓柱遮罩 (兩端呈現強烈的色彩漫射光暈)
                 VStack {
                     if let topGlow = topGlowColor {
                         LinearGradient(
-                            colors: [topGlow.opacity(0.88), topGlow.opacity(0.40), Color.clear],
+                            colors: [topGlow.opacity(0.70), topGlow.opacity(0.32), Color.clear],
                             startPoint: .top,
                             endPoint: .bottom
                         )
-                        .frame(height: 52)
+                        .frame(height: 56)
                     } else {
                         LinearGradient(
                             colors: [Color.black.opacity(0.88), Color.clear],
@@ -161,11 +171,11 @@ struct DialWheelView: View {
                     
                     if let bottomGlow = bottomGlowColor {
                         LinearGradient(
-                            colors: [Color.clear, bottomGlow.opacity(0.40), bottomGlow.opacity(0.88)],
+                            colors: [Color.clear, bottomGlow.opacity(0.32), bottomGlow.opacity(0.70)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
-                        .frame(height: 52)
+                        .frame(height: 56)
                     } else {
                         LinearGradient(
                             colors: [Color.clear, Color.black.opacity(0.88)],
@@ -179,6 +189,8 @@ struct DialWheelView: View {
             }
             .frame(width: finalWidth, height: wheelHeight)
             .clipShape(RoundedRectangle(cornerRadius: 13))
+            .shadow(color: (topGlowColor ?? Color.clear).opacity(0.45), radius: 8, x: 0, y: -2)
+            .shadow(color: (bottomGlowColor ?? Color.clear).opacity(0.45), radius: 8, x: 0, y: 2)
             .contentShape(RoundedRectangle(cornerRadius: 13))
             .highPriorityGesture(
                 DragGesture(minimumDistance: 0)

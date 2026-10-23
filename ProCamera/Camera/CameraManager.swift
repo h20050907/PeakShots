@@ -107,6 +107,8 @@ final class CameraManager: NSObject, ObservableObject {
     @Published var blackMistIndex: Int = 0               // 0..10 (default 0 = 0%)
     
     private var lastSceneWBCheckTime: Double = 0.0
+    private var lastAppliedKelvin: Float = 5200.0
+    private var lastAppliedTint: Float = 0.0
     
     @Published var displayedMegapixels: Int = 24 // HUD 抬頭穩定解析度顯示，變焦滑行中鎖定目標值，100% 零閃爍
     @Published var lastCapturedImage: UIImage? = nil
@@ -1909,14 +1911,17 @@ final class CameraManager: NSObject, ObservableObject {
                     let currentValues = device.temperatureAndTintValues(for: currentGains)
                     self.baseSceneKelvin = currentValues.temperature
                     self.baseSceneTint = currentValues.tint
+                    self.lastAppliedKelvin = currentValues.temperature
+                    self.lastAppliedTint = currentValues.tint
                     DispatchQueue.main.async {
                         self.currentWhiteBalanceKelvin = Int(round(currentValues.temperature))
                         self.currentWhiteBalanceTint = Int(round(currentValues.tint))
                     }
                 } else {
-                    // 以穩定的基準色溫進行相對偏移，避免畫面來回震盪
                     let targetKelvin = max(2400, min(8500, self.baseSceneKelvin + tempOffset))
                     let targetTint = max(-60, min(60, self.baseSceneTint + tintOffset))
+                    self.lastAppliedKelvin = targetKelvin
+                    self.lastAppliedTint = targetTint
                     
                     if device.isWhiteBalanceModeSupported(.locked) {
                         let targetTempAndTint = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(
@@ -1954,22 +1959,70 @@ final class CameraManager: NSObject, ObservableObject {
     }
     
     /// 黑柔濾鏡 (Black Pro-Mist Diffusion) 影像處理：
-    /// 使用 Apple 官方硬體加速 CIBloom 濾鏡，對高光區域進行溫潤自然的漫射光暈，
-    /// 絕不產生色彩斷層或黑畫面，暗部對比度 100% 紮實保留
+    /// 精準提取高光 (Highlight Extraction) -> 高斯漫射擴散 (Gaussian Bloom) -> Screen 疊加回原圖
+    /// 暗部與中灰部對比度 100% 紮實保留、深邃不發白，高光溫潤綻放迷人漫射光暈
     func applyBlackMistFilter(to inputImage: UIImage, intensity: Int) -> UIImage {
         guard intensity > 0, let ciInput = CIImage(image: inputImage) else { return inputImage }
-        let mistFraction = Float(intensity) / 100.0
-        let maxDim = Float(max(ciInput.extent.width, ciInput.extent.height))
+        let mistFraction = CGFloat(intensity) / 100.0
+        let maxDim = max(ciInput.extent.width, ciInput.extent.height)
         
-        let bloomRadius = maxDim * (0.012 + mistFraction * 0.022)
-        let bloomIntensity = mistFraction * 0.85
+        // 1. 高光提取 (Highlight Isolation)
+        // 提取亮度超過閾值的高光 (高光閾值約 0.60，其餘暗部強制為 0，確保暗部深邃不發白、對比度 100% 保留)
+        let threshold: CGFloat = 0.60
+        let scale: CGFloat = 1.0 / (1.0 - threshold)
+        let bias: CGFloat = -threshold * scale
         
-        guard let bloomFilter = CIFilter(name: "CIBloom") else { return inputImage }
-        bloomFilter.setValue(ciInput, forKey: kCIInputImageKey)
-        bloomFilter.setValue(bloomRadius, forKey: "inputRadius")
-        bloomFilter.setValue(bloomIntensity, forKey: "inputIntensity")
+        let matrixFilter = CIFilter(name: "CIColorMatrix")
+        matrixFilter?.setValue(ciInput, forKey: kCIInputImageKey)
+        matrixFilter?.setValue(CIVector(x: scale, y: 0, z: 0, w: 0), forKey: "inputRVector")
+        matrixFilter?.setValue(CIVector(x: 0, y: scale, z: 0, w: 0), forKey: "inputGVector")
+        matrixFilter?.setValue(CIVector(x: 0, y: 0, z: scale, w: 0), forKey: "inputBVector")
+        matrixFilter?.setValue(CIVector(x: 0, y: 0, z: 0, w: 1), forKey: "inputAVector")
+        matrixFilter?.setValue(CIVector(x: bias, y: bias, z: bias, w: 0), forKey: "inputBiasVector")
         
-        guard let output = bloomFilter.outputImage,
+        guard let ramped = matrixFilter?.outputImage else { return inputImage }
+        let clampedHighlights = ramped.applyingFilter("CIColorClamp", parameters: [
+            "inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 0),
+            "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1)
+        ])
+        
+        // 2. 雙重高斯擴散漫射 (Dual Gaussian Halation)
+        // 核心高光微漫射 (Core Bloom) + 寬域大半徑黑柔光暈 (Wide Mist Halation)
+        let coreRadius = maxDim * (0.012 + mistFraction * 0.016)
+        let wideRadius = maxDim * (0.024 + mistFraction * 0.038)
+        
+        let coreBlurred = clampedHighlights
+            .clampedToExtent()
+            .applyingGaussianBlur(sigma: Double(coreRadius))
+            .cropped(to: ciInput.extent)
+            
+        let wideBlurred = clampedHighlights
+            .clampedToExtent()
+            .applyingGaussianBlur(sigma: Double(wideRadius))
+            .cropped(to: ciInput.extent)
+            
+        guard let bloomCombine = CIFilter(name: "CIScreenBlendMode", parameters: [
+            kCIInputImageKey: coreBlurred,
+            kCIInputBackgroundImageKey: wideBlurred
+        ])?.outputImage else { return inputImage }
+        
+        // 3. 依黑柔強度調節高光漫射強度
+        let intensityScale = mistFraction * 1.05
+        let intensityFilter = CIFilter(name: "CIColorMatrix")
+        intensityFilter?.setValue(bloomCombine, forKey: kCIInputImageKey)
+        intensityFilter?.setValue(CIVector(x: intensityScale, y: 0, z: 0, w: 0), forKey: "inputRVector")
+        intensityFilter?.setValue(CIVector(x: 0, y: intensityScale, z: 0, w: 0), forKey: "inputGVector")
+        intensityFilter?.setValue(CIVector(x: 0, y: 0, z: intensityScale, w: 0), forKey: "inputBVector")
+        intensityFilter?.setValue(CIVector(x: 0, y: 0, z: 0, w: 1), forKey: "inputAVector")
+        
+        guard let scaledBloom = intensityFilter?.outputImage else { return inputImage }
+        
+        // 4. 疊加回原圖 (Screen Blend: CIScreenBlendMode)
+        // 暗部為 0，Screen 混合完全不改變暗部數值，黑位深邃、高光綻放迷人漫射光暈
+        guard let screenFilter = CIFilter(name: "CIScreenBlendMode", parameters: [
+            kCIInputImageKey: scaledBloom,
+            kCIInputBackgroundImageKey: ciInput
+        ]), let output = screenFilter.outputImage,
               let cgImage = self.ciContext.createCGImage(output, from: ciInput.extent) else {
             return inputImage
         }
@@ -2286,17 +2339,75 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
         
         let now = CACurrentMediaTime()
         
-        // 自動白平衡下定期更新 baseSceneKelvin 與 HUD 顯示
-        if self.isAutoWhiteBalance && (now - self.lastSceneWBCheckTime >= 0.5) {
+        // 白平衡追蹤與 HUD 顯示：
+        // 1. 自動白平衡下定期更新 baseSceneKelvin 與 HUD 顯示
+        // 2. 偏移調節模式下以反向 Gray World 連續追蹤現場環境基準色溫，維持使用者設定之相對 offset，杜絕振盪
+        if now - self.lastSceneWBCheckTime >= 0.5 {
             self.lastSceneWBCheckTime = now
-            if let device = self.currentDevice, device.whiteBalanceMode == .continuousAutoWhiteBalance {
-                let gains = device.deviceWhiteBalanceGains
-                let currentValues = device.temperatureAndTintValues(for: gains)
-                self.baseSceneKelvin = currentValues.temperature
-                self.baseSceneTint = currentValues.tint
-                DispatchQueue.main.async {
-                    self.currentWhiteBalanceKelvin = Int(round(currentValues.temperature))
-                    self.currentWhiteBalanceTint = Int(round(currentValues.tint))
+            if let device = self.currentDevice {
+                if self.isAutoWhiteBalance {
+                    if device.whiteBalanceMode == .continuousAutoWhiteBalance {
+                        let gains = device.deviceWhiteBalanceGains
+                        let currentValues = device.temperatureAndTintValues(for: gains)
+                        self.baseSceneKelvin = currentValues.temperature
+                        self.baseSceneTint = currentValues.tint
+                        self.lastAppliedKelvin = currentValues.temperature
+                        self.lastAppliedTint = currentValues.tint
+                        DispatchQueue.main.async {
+                            self.currentWhiteBalanceKelvin = Int(round(currentValues.temperature))
+                            self.currentWhiteBalanceTint = Int(round(currentValues.tint))
+                        }
+                    }
+                } else {
+                    let appliedGains = device.deviceWhiteBalanceGains
+                    let gwGains = device.grayWorldDeviceWhiteBalanceGains
+                    let maxGain = device.maxWhiteBalanceGain
+                    
+                    let sceneGains = AVCaptureDevice.WhiteBalanceGains(
+                        redGain: max(1.0, min(maxGain, appliedGains.redGain * gwGains.redGain)),
+                        greenGain: max(1.0, min(maxGain, appliedGains.greenGain * gwGains.greenGain)),
+                        blueGain: max(1.0, min(maxGain, appliedGains.blueGain * gwGains.blueGain))
+                    )
+                    let estimatedScene = device.temperatureAndTintValues(for: sceneGains)
+                    if estimatedScene.temperature.isFinite && estimatedScene.temperature >= 2000 && estimatedScene.temperature <= 10000 {
+                        self.baseSceneKelvin = self.baseSceneKelvin * 0.82 + estimatedScene.temperature * 0.18
+                        self.baseSceneTint = self.baseSceneTint * 0.82 + estimatedScene.tint * 0.18
+                        
+                        let newTargetKelvin = max(2400, min(8500, self.baseSceneKelvin + Float(self.relativeTempOffset)))
+                        let newTargetTint = max(-60, min(60, self.baseSceneTint + Float(self.relativeTintOffset)))
+                        
+                        if abs(newTargetKelvin - self.lastAppliedKelvin) >= 35.0 || abs(newTargetTint - self.lastAppliedTint) >= 2.0 {
+                            self.lastAppliedKelvin = newTargetKelvin
+                            self.lastAppliedTint = newTargetTint
+                            
+                            DispatchQueue.main.async {
+                                self.currentWhiteBalanceKelvin = Int(round(newTargetKelvin))
+                                self.currentWhiteBalanceTint = Int(round(newTargetTint))
+                            }
+                            
+                            self.sessionQueue.async { [weak self] in
+                                guard let self = self, let dev = self.currentDevice else { return }
+                                do {
+                                    try dev.lockForConfiguration()
+                                    if dev.isWhiteBalanceModeSupported(.locked) {
+                                        let targetValues = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(
+                                            temperature: newTargetKelvin,
+                                            tint: newTargetTint
+                                        )
+                                        var gains = dev.deviceWhiteBalanceGains(for: targetValues)
+                                        let mg = dev.maxWhiteBalanceGain
+                                        gains.redGain = max(1.0, min(mg, gains.redGain))
+                                        gains.greenGain = max(1.0, min(mg, gains.greenGain))
+                                        gains.blueGain = max(1.0, min(mg, gains.blueGain))
+                                        dev.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
+                                    }
+                                    dev.unlockForConfiguration()
+                                } catch {
+                                    print("Failed to adapt white balance bias: \(error)")
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

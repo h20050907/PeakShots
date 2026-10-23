@@ -33,6 +33,14 @@ struct MainCameraView: View {
         GeometryReader { geo in
             let fullHeight = geo.size.height
             let viewfinderWidth = fullHeight * (4.0 / 3.0)
+            let leadingSafe = max(geo.safeAreaInsets.leading, 58.0)
+            let trailingSafe = max(geo.safeAreaInsets.trailing, 14.0)
+            let leftWidth: CGFloat = 102.0
+            let rightWidth: CGFloat = 170.0 // 102 (wheel) + 10 (spacing) + 58 (focal picker)
+            let totalAvailable = geo.size.width - leadingSafe - trailingSafe
+            let contentWidth = leftWidth + viewfinderWidth + rightWidth
+            let symmetricGap = max(6.0, (totalAvailable - contentWidth) / 2.0)
+            let leftWheelHeight = camera.showHistogram ? 134.0 : 174.0
             
             ZStack {
                 Color.black
@@ -45,16 +53,16 @@ struct MainCameraView: View {
                         }
                     }
                 
-                HStack(alignment: .center, spacing: 8) {
+                HStack(alignment: .center, spacing: 0) {
                     // =====================================================
-                    // 0. 左側避開動態島挖孔安全間距
+                    // 0. 左側避開動態島挖孔安全間距 (保證在任何橫向握持下均不遮擋 UI)
                     // =====================================================
                     Color.clear
-                        .frame(width: 36, height: fullHeight)
+                        .frame(width: leadingSafe, height: fullHeight)
                     
                     // =====================================================
-                    // 1. 左側核心控制欄 (全面放大強化觸控與辨識度，寬度由 86pt 升級至 102pt)：
-                    //    時間與電量 -> 直方圖 -> 快門滾輪/WB雙滾輪 -> 快速模式按鈕列
+                    // 1. 左側核心控制欄 (全面鎖定 102pt 寬度)：
+                    //    時間與電量 -> 直方圖 -> 快門/WB滾輪 (ZStack 零尺寸位移無縫切換) -> 快速按鈕列
                     // =====================================================
                     VStack(spacing: 5) {
                         Spacer(minLength: 4)
@@ -72,25 +80,57 @@ struct MainCameraView: View {
                             )
                         }
                         
-                        // (3) 左側滾輪區：
+                        // (3) 左側滾輪區 (ZStack 疊加，尺寸、位置與邊框 100% 絕對一致，模式切換零位移)：
                         // 標準模式下為快門速度滾輪 (SHUTTER)；
-                        // 風格模式下左右分裂為「色溫 (TEMP)」與「色調 (TINT)」雙滾輪，頂部整合為單一 WB 按鈕
-                        if !camera.isStyleMode {
-                            DialWheelView(
-                                title: "SHUTTER",
-                                items: CameraManager.shutterSpeeds.map { $0.title },
-                                selectedIndex: $shutterIndex,
-                                defaultIndex: 0,
-                                wheelHeight: camera.showHistogram ? 134.0 : 174.0,
-                                customWidth: 102,
-                                onSelectionChanged: { newIdx in
-                                    camera.selectedShutterIndex = newIdx
-                                }
-                            )
-                            .transition(.asymmetric(insertion: .scale(scale: 0.92).combined(with: .opacity), removal: .scale(scale: 0.92).combined(with: .opacity)))
-                        } else {
+                        // 風格模式下為色溫 (TEMP) 與色調 (TINT) 雙滾輪，兩端具備強烈漫射光暈
+                        ZStack {
+                            // [標準模式] 快門速度滾輪
                             VStack(spacing: 4) {
-                                // 頂部整合的 WB 快速復位按鈕 (與 EV/SHUTTER 同等簡潔純文字設計，無膠囊底色)
+                                Button(action: {
+                                    if shutterIndex != 0 {
+                                        HapticService.shared.opticalDetent()
+                                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                                            shutterIndex = 0
+                                            camera.selectedShutterIndex = 0
+                                        }
+                                    }
+                                }) {
+                                    HStack(spacing: 3) {
+                                        Text("SHUTTER")
+                                            .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                                            .foregroundColor(.amberGold)
+                                            .tracking(1.0)
+                                        if shutterIndex != 0 {
+                                            Image(systemName: "arrow.counterclockwise")
+                                                .font(.system(size: 9, weight: .bold))
+                                                .foregroundColor(.amberGold.opacity(0.85))
+                                        }
+                                    }
+                                    .frame(width: 102, height: 24)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                
+                                DialWheelView(
+                                    title: "",
+                                    items: CameraManager.shutterSpeeds.map { $0.title },
+                                    selectedIndex: $shutterIndex,
+                                    defaultIndex: 0,
+                                    wheelHeight: leftWheelHeight,
+                                    customWidth: 102,
+                                    showTitle: false,
+                                    accentColor: .amberGold,
+                                    onSelectionChanged: { newIdx in
+                                        camera.selectedShutterIndex = newIdx
+                                    }
+                                )
+                            }
+                            .frame(width: 102, height: 28.0 + leftWheelHeight)
+                            .opacity(camera.isStyleMode ? 0.0 : 1.0)
+                            .allowsHitTesting(!camera.isStyleMode)
+                            
+                            // [風格模式] 白平衡雙滾輪 (左 TEMP 藍/橘光暈，右 TINT 綠/粉光暈)
+                            VStack(spacing: 4) {
                                 Button(action: {
                                     if !camera.isAutoWhiteBalance {
                                         HapticService.shared.opticalDetent()
@@ -106,7 +146,7 @@ struct MainCameraView: View {
                                             .tracking(1.0)
                                         if !camera.isAutoWhiteBalance {
                                             Image(systemName: "arrow.counterclockwise")
-                                                .font(.system(size: 8.5, weight: .bold))
+                                                .font(.system(size: 9, weight: .bold))
                                                 .foregroundColor(.white.opacity(0.85))
                                         }
                                     }
@@ -116,46 +156,50 @@ struct MainCameraView: View {
                                 .buttonStyle(.plain)
                                 
                                 HStack(spacing: 3) {
-                                    // 左：色溫 (TEMP) 雙端漸層亮藍 / 亮橘，刻度為極簡白
+                                    // 左：色溫 (TEMP) 雙端強烈漸層亮電藍 / 金琥珀橘，刻度為極簡白
                                     DialWheelView(
                                         title: "",
                                         items: relativeTempItems,
                                         selectedIndex: $camera.relativeTempIndex,
                                         defaultIndex: 5,
-                                        wheelHeight: camera.showHistogram ? 130.0 : 170.0,
+                                        wheelHeight: leftWheelHeight,
                                         customWidth: 49.5,
                                         showTitle: false,
                                         accentColor: .white,
-                                        topGlowColor: Color(red: 0.20, green: 0.65, blue: 1.0),
-                                        bottomGlowColor: Color(red: 1.0, green: 0.58, blue: 0.05),
+                                        topGlowColor: Color(red: 0.08, green: 0.65, blue: 1.0),
+                                        bottomGlowColor: Color(red: 1.0, green: 0.52, blue: 0.0),
                                         onSelectionChanged: { newIdx in
                                             let offset = CameraManager.relativeTempSteps[newIdx]
                                             camera.setRelativeTemperatureOffset(offset: offset, index: newIdx)
                                         }
                                     )
                                     
-                                    // 右：色調 (TINT) 雙端漸層亮綠 / 亮品紅，刻度為極簡白
+                                    // 右：色調 (TINT) 雙端強烈漸層翠綠 / 亮洋紅，刻度為極簡白
                                     DialWheelView(
                                         title: "",
                                         items: relativeTintItems,
                                         selectedIndex: $camera.relativeTintIndex,
                                         defaultIndex: 4,
-                                        wheelHeight: camera.showHistogram ? 130.0 : 170.0,
+                                        wheelHeight: leftWheelHeight,
                                         customWidth: 49.5,
                                         showTitle: false,
                                         accentColor: .white,
-                                        topGlowColor: Color(red: 0.10, green: 0.90, blue: 0.45),
-                                        bottomGlowColor: Color(red: 1.0, green: 0.18, blue: 0.48),
+                                        topGlowColor: Color(red: 0.05, green: 0.95, blue: 0.45),
+                                        bottomGlowColor: Color(red: 1.0, green: 0.12, blue: 0.55),
                                         onSelectionChanged: { newIdx in
                                             let offset = CameraManager.relativeTintSteps[newIdx]
                                             camera.setRelativeTintOffset(offset: offset, index: newIdx)
                                         }
                                     )
                                 }
+                                .frame(width: 102)
                             }
-                            .frame(width: 102)
-                            .transition(.asymmetric(insertion: .scale(scale: 0.92).combined(with: .opacity), removal: .scale(scale: 0.92).combined(with: .opacity)))
+                            .frame(width: 102, height: 28.0 + leftWheelHeight)
+                            .opacity(camera.isStyleMode ? 1.0 : 0.0)
+                            .allowsHitTesting(camera.isStyleMode)
                         }
+                        .frame(width: 102, height: 28.0 + leftWheelHeight)
+                        .animation(.easeInOut(duration: 0.22), value: camera.isStyleMode)
                         
                         // (4) 外層快速模式列 1：HEIF / ProRAW + 畫質模式 (STD / HI-RES) (放大按鈕)
                         HStack(spacing: 5) {
@@ -258,7 +302,11 @@ struct MainCameraView: View {
                     .frame(width: 102)
                     .frame(maxHeight: fullHeight)
                     
-                    Spacer(minLength: 0)
+                    // =====================================================
+                    // 觀景窗左側嚴格等距固定間隙 (與右側 100% 對稱，模式切換零跳動)
+                    // =====================================================
+                    Color.clear
+                        .frame(width: symmetricGap, height: fullHeight)
                     
                     // =====================================================
                     // 2. 中央核心觀景窗：100% 滿高度 4:3 原生畫幅 (上下零黑邊、無底部遮擋)
@@ -294,31 +342,70 @@ struct MainCameraView: View {
                         }
                     }
                     
-                    Spacer(minLength: 0)
+                    // =====================================================
+                    // 觀景窗右側嚴格等距固定間隙 (與左側 100% 對稱，模式切換零跳動)
+                    // =====================================================
+                    Color.clear
+                        .frame(width: symmetricGap, height: fullHeight)
                     
                     // =====================================================
-                    // 3. 右側控制區：曝光補償滾輪 (EXP EV) / 黑柔調節 (MIST) + 垂直居中焦段切換欄與相簿瀏覽縮圖
+                    // 3. 右側控制區 (總寬度嚴格鎖定 170pt：102pt 轉盤 + 10pt 間距 + 58pt 焦段列)
+                    //    曝光補償滾輪 (EXP EV) / 黑柔調節 (MIST) (ZStack 零尺寸位移無縫切換)
                     // =====================================================
-                    HStack(alignment: .center, spacing: 9) {
+                    HStack(alignment: .center, spacing: 10) {
                         // 曝光補償滾輪 (EXP EV) / 黑柔濾鏡滾輪 (MIST)
                         VStack {
                             Spacer(minLength: 0)
-                            if !camera.isStyleMode {
-                                DialWheelView(
-                                    title: "EXP EV",
-                                    items: evValues.map { String(format: "%+.1f", $0) },
-                                    selectedIndex: $evIndex,
-                                    defaultIndex: 9,
-                                    customWidth: 102,
-                                    onSelectionChanged: { newIdx in
-                                        let bias = evValues[newIdx]
-                                        camera.setExposureCompensation(ev: bias)
-                                    }
-                                )
-                                .transition(.asymmetric(insertion: .scale(scale: 0.92).combined(with: .opacity), removal: .scale(scale: 0.92).combined(with: .opacity)))
-                            } else {
+                            
+                            ZStack {
+                                // [標準模式] 曝光補償滾輪 (EXP EV)
                                 VStack(spacing: 4) {
-                                    // 頂部 MIST 快速歸零按鈕 (與 EV/SHUTTER 同等簡潔純文字設計，無膠囊底色)
+                                    Button(action: {
+                                        if evIndex != 9 {
+                                            HapticService.shared.opticalDetent()
+                                            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                                                evIndex = 9
+                                                camera.setExposureCompensation(ev: 0.0)
+                                            }
+                                        }
+                                    }) {
+                                        HStack(spacing: 3) {
+                                            Text("EXP EV")
+                                                .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                                                .foregroundColor(.amberGold)
+                                                .tracking(1.0)
+                                            if evIndex != 9 {
+                                                Image(systemName: "arrow.counterclockwise")
+                                                    .font(.system(size: 9, weight: .bold))
+                                                    .foregroundColor(.amberGold.opacity(0.85))
+                                            }
+                                        }
+                                        .frame(width: 102, height: 24)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    
+                                    DialWheelView(
+                                        title: "",
+                                        items: evValues.map { String(format: "%+.1f", $0) },
+                                        selectedIndex: $evIndex,
+                                        defaultIndex: 9,
+                                        wheelHeight: 174.0,
+                                        customWidth: 102,
+                                        showTitle: false,
+                                        accentColor: .amberGold,
+                                        onSelectionChanged: { newIdx in
+                                            let bias = evValues[newIdx]
+                                            camera.setExposureCompensation(ev: bias)
+                                        }
+                                    )
+                                }
+                                .frame(width: 102, height: 202.0)
+                                .opacity(camera.isStyleMode ? 0.0 : 1.0)
+                                .allowsHitTesting(!camera.isStyleMode)
+                                
+                                // [風格模式] 黑柔調節 (MIST) (尺寸與 EV 轉盤 100% 絕對一致)
+                                VStack(spacing: 4) {
                                     Button(action: {
                                         if camera.blackMistIndex != 0 {
                                             HapticService.shared.opticalDetent()
@@ -334,7 +421,7 @@ struct MainCameraView: View {
                                                 .tracking(1.0)
                                             if camera.blackMistIndex != 0 {
                                                 Image(systemName: "arrow.counterclockwise")
-                                                    .font(.system(size: 8.5, weight: .bold))
+                                                    .font(.system(size: 9, weight: .bold))
                                                     .foregroundColor(.white.opacity(0.85))
                                             }
                                         }
@@ -360,11 +447,16 @@ struct MainCameraView: View {
                                         }
                                     )
                                 }
-                                .frame(width: 102)
-                                .transition(.asymmetric(insertion: .scale(scale: 0.92).combined(with: .opacity), removal: .scale(scale: 0.92).combined(with: .opacity)))
+                                .frame(width: 102, height: 202.0)
+                                .opacity(camera.isStyleMode ? 1.0 : 0.0)
+                                .allowsHitTesting(camera.isStyleMode)
                             }
+                            .frame(width: 102, height: 202.0)
+                            .animation(.easeInOut(duration: 0.22), value: camera.isStyleMode)
+                            
                             Spacer(minLength: 0)
                         }
+                        .frame(width: 102)
                         
                         // 右側最外欄：焦段快速按鈕列 (上方顯示 ULTRA-WIDE / WIDE / TELE) + 相片縮圖
                         FocalLengthPickerView(
@@ -378,8 +470,10 @@ struct MainCameraView: View {
                         )
                         .frame(width: 58)
                     }
-                    .padding(.trailing, 10)
+                    .frame(width: 170)
                     .frame(maxHeight: fullHeight)
+                    
+                    Spacer(minLength: 0)
                 }
                 .frame(width: geo.size.width, height: fullHeight)
                 

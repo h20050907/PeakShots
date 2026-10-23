@@ -240,12 +240,12 @@ struct CameraHUDOverlay: View {
                             .foregroundColor(camera.selectedShutterIndex == 0 ? .white : .black)
                             .cornerRadius(3)
                         
-                        // 白平衡 (WB) 狀態顯示：
-                        // 自動白平衡：僅顯示 "WB"，不顯示多餘數值
-                        // 手動模式 (風格模式調節)：顯示絕對色溫數值 (例如 5200K，若有色調偏移則附帶顯示)
+                        // 白平衡狀態顯示：
+                        // 自動白平衡：顯示 "AWD"
+                        // 偏移調節模式：顯示絕對色溫數值 (例如 5400K，若有色調偏移則附帶顯示)
                         HStack(spacing: 2) {
                             if camera.isAutoWhiteBalance {
-                                Text("WB")
+                                Text("AWD")
                                     .font(.system(size: 8.5, weight: .heavy, design: .monospaced))
                                     .foregroundColor(.white.opacity(0.85))
                             } else {

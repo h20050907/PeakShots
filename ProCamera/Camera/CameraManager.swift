@@ -1047,11 +1047,15 @@ final class CameraManager: NSObject, ObservableObject {
             guard let self = self, index >= 0, index < self.hardwareFocalPresetMMs.count else { return }
             let targetMM = self.hardwareFocalPresetMMs[index]
             DispatchQueue.main.async {
+                let oldMM = self.currentFocalMM
                 self.selectedPresetMM = targetMM
                 if targetMM != 26 && self.isMacroMode {
                     self.isMacroMode = false
                 }
-                self.animateFocalLengthDisplay(from: self.currentFocalMM, to: targetMM)
+                if oldMM != targetMM {
+                    self.isFocalCountingDown = (targetMM < oldMM)
+                    self.currentFocalMM = targetMM
+                }
             }
             // 指令合併：快速滑動相機控制鍵時只執行最後停下的焦段
             let requestID = self.nextFocalRequestID()
@@ -1282,91 +1286,18 @@ final class CameraManager: NSObject, ObservableObject {
         }
     }
     
-    private var focalAnimationTask: Task<Void, Never>? = nil
-    
-    /// 生成流暢且嚴格單調遞增/遞減的焦段數字過渡序列，絕不跳出不相關數值 (例如 11 或 28)
-    private func generateFocalSequence(from start: Int, to end: Int) -> [Int] {
-        let diff = end - start
-        let absDiff = abs(diff)
-        guard absDiff > 0 else { return [end] }
-        
-        // 若差值在 14mm 以內 (例如 13->24, 24->13, 13->26, 26->13, 24->28, 28->35, 35->48)，
-        // 每 1mm 精確連續步進，呈現真正平滑流暢的數字漸進效果
-        if absDiff <= 14 {
-            let step = (diff > 0) ? 1 : -1
-            return Array(stride(from: start + step, through: end, by: step))
-        }
-        
-        // 跨度較大時 (例如 24->48, 48->100, 100->200)，均勻取 12 步順暢連續步進
-        let steps = 12
-        var sequence: [Int] = []
-        for i in 1...steps {
-            let progress = Double(i) / Double(steps)
-            let val = Int(round(Double(start) + Double(diff) * progress))
-            if let last = sequence.last {
-                if (diff > 0 && val > last) || (diff < 0 && val < last) {
-                    sequence.append(val)
-                }
-            } else if val != start {
-                sequence.append(val)
-            }
-        }
-        if sequence.last != end {
-            sequence.append(end)
-        }
-        return sequence
-    }
-    
-    /// 驅動頂部焦距數字由 startMM 依序平滑數到 endMM (慢慢變大變小效果)
-    func animateFocalLengthDisplay(from startMM: Int, to endMM: Int) {
-        focalAnimationTask?.cancel()
-        
-        let isCountingDown = (endMM < startMM)
-        self.isFocalCountingDown = isCountingDown
-        
-        guard startMM != endMM else {
-            self.currentFocalMM = endMM
-            return
-        }
-        
-        let sequence = generateFocalSequence(from: startMM, to: endMM)
-        // 總動畫時間約 0.22 秒，精準匹配硬體變焦過渡時間
-        let totalDuration: Double = 0.22
-        let stepInterval = totalDuration / Double(max(1, sequence.count))
-        let stepNanoseconds = UInt64(stepInterval * 1_000_000_000)
-        
-        focalAnimationTask = Task { @MainActor [weak self] in
-            for mm in sequence {
-                if Task.isCancelled { break }
-                self?.currentFocalMM = mm
-                try? await Task.sleep(nanoseconds: stepNanoseconds)
-            }
-            guard !Task.isCancelled else { return }
-            self?.currentFocalMM = endMM
-            self?.focalAnimationTask = nil
-        }
-    }
-    
     func setFocalLength(mm: Int, smoothRamp: Bool = true) {
         let oldMM = self.currentFocalMM
-        if smoothRamp && oldMM != mm {
+        if oldMM != mm {
+            let countsDown = (mm < oldMM)
             if Thread.isMainThread {
+                self.isFocalCountingDown = countsDown
                 self.pendingFocalMM = mm
-                self.animateFocalLengthDisplay(from: oldMM, to: mm)
-            } else {
-                DispatchQueue.main.async {
-                    self.pendingFocalMM = mm
-                    self.animateFocalLengthDisplay(from: oldMM, to: mm)
-                }
-            }
-        } else if !smoothRamp {
-            self.focalAnimationTask?.cancel()
-            if Thread.isMainThread {
-                self.pendingFocalMM = nil
                 self.currentFocalMM = mm
             } else {
                 DispatchQueue.main.async {
-                    self.pendingFocalMM = nil
+                    self.isFocalCountingDown = countsDown
+                    self.pendingFocalMM = mm
                     self.currentFocalMM = mm
                 }
             }
@@ -1622,7 +1553,8 @@ final class CameraManager: NSObject, ObservableObject {
                 self.pendingFocalMM = targetMM
             } else {
                 self.pendingFocalMM = nil
-                if self.focalAnimationTask == nil {
+                if self.currentFocalMM != targetMM {
+                    self.isFocalCountingDown = (targetMM < self.currentFocalMM)
                     self.currentFocalMM = targetMM
                 }
                 self.isOpticalStepActive = isOptical

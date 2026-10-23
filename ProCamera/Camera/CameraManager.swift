@@ -974,7 +974,24 @@ final class CameraManager: NSObject, ObservableObject {
     
     // MARK: - 實體鏡頭切換防黑屏快照凍結遮罩
     
-    /// 從即時 VideoDataOutput 取出最新一幀並轉為 UIImage (若開啟黑柔則同步套用黑柔光暈效果，確保切換鏡頭時黑柔效果不中斷)
+    /// 對 CIImage 套用目前設定的自訂白平衡色溫與色調 (若處於 AUTO 則原樣返回)
+    private func applyCurrentWhiteBalance(to image: CIImage) -> CIImage {
+        guard !self.isAutoWhiteBalance else { return image }
+        let dT = CGFloat(self.relativeTempOffset)
+        let dTint = CGFloat(self.relativeTintOffset)
+        guard dT != 0 || dTint != 0 else { return image }
+        
+        let targetTemp = max(2000.0, min(12000.0, 6500.0 - dT))
+        let targetTint = max(-150.0, min(150.0, -dTint * 2.5))
+        
+        guard let filter = CIFilter(name: "CITemperatureAndTint") else { return image }
+        filter.setValue(image, forKey: kCIInputImageKey)
+        filter.setValue(CIVector(x: 6500.0, y: 0.0), forKey: "inputNeutral")
+        filter.setValue(CIVector(x: targetTemp, y: targetTint), forKey: "inputTargetNeutral")
+        return filter.outputImage ?? image
+    }
+    
+    /// 從即時 VideoDataOutput 取出最新一幀並轉為 UIImage (若開啟黑柔則同步套用黑柔光暈效果，確保切換鏡頭時黑柔效果不中斷；同時精準套用目前白平衡設定)
     private func captureCurrentPreviewSnapshot() -> UIImage? {
         pixelBufferLock.lock()
         guard let pb = self.latestPixelBuffer else {
@@ -991,7 +1008,9 @@ final class CameraManager: NSObject, ObservableObject {
         let ciImage = CIImage(cvPixelBuffer: pb)
         pixelBufferLock.unlock()
         
-        guard let cgImage = self.ciContext.createCGImage(ciImage, from: ciImage.extent) else {
+        let adjustedCIImage = self.applyCurrentWhiteBalance(to: ciImage)
+        
+        guard let cgImage = self.ciContext.createCGImage(adjustedCIImage, from: adjustedCIImage.extent) else {
             return nil
         }
         return UIImage(cgImage: cgImage)
@@ -2248,9 +2267,10 @@ final class CameraManager: NSObject, ObservableObject {
         return UIImage(cgImage: cgImage, scale: inputImage.scale, orientation: inputImage.imageOrientation)
     }
     
-    /// 黑柔濾鏡 (觀景窗即時預覽)：縮小影像後合成「原圖 + 高光光暈」，回傳不透明影像覆蓋於預覽層
+    /// 黑柔濾鏡 (觀景窗即時預覽)：縮小影像後合成「原圖 + 高光光暈」，回傳不透明影像覆蓋於預覽層 (同步套用白平衡)
     fileprivate func renderMistPreview(from pixelBuffer: CVPixelBuffer, fraction f: CGFloat) -> CGImage? {
-        let ci = CIImage(cvPixelBuffer: pixelBuffer)
+        let rawCI = CIImage(cvPixelBuffer: pixelBuffer)
+        let ci = applyCurrentWhiteBalance(to: rawCI)
         let ext = ci.extent
         let s = min(1.0, 1280.0 / max(ext.width, ext.height))
         let base = ci.transformed(by: CGAffineTransform(scaleX: s, y: s))

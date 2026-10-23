@@ -125,9 +125,13 @@ struct MainCameraView: View {
                                     customWidth: 102,
                                     showTitle: false,
                                     accentColor: .amberGold,
+                                    glowIntensityForIndex: { idx in
+                                        idx == 0 ? 0.0 : CGFloat(idx) / CGFloat(CameraManager.shutterSpeeds.count - 1)
+                                    },
                                     onSelectionChanged: { newIdx in
                                         camera.selectedShutterIndex = newIdx
-                                    }
+                                    },
+                                    dragSensitivity: 13.0
                                 )
                             }
                             .frame(width: 102, height: 17.0 + leftWheelHeight)
@@ -403,10 +407,14 @@ struct MainCameraView: View {
                                         customWidth: 102,
                                         showTitle: false,
                                         accentColor: .amberGold,
+                                        glowIntensityForIndex: { idx in
+                                            CGFloat(abs(idx - 9)) / 9.0
+                                        },
                                         onSelectionChanged: { newIdx in
                                             let bias = evValues[newIdx]
                                             camera.setExposureCompensation(ev: bias)
-                                        }
+                                        },
+                                        dragSensitivity: 13.0
                                     )
                                 }
                                 .frame(width: 102, height: 191.0)

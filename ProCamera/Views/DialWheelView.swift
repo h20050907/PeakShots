@@ -24,7 +24,6 @@ struct DialWheelView: View {
     @State private var continuousIndex: CGFloat? = nil
     @State private var dragStartFloatIndex: CGFloat? = nil
     @State private var lastContinuousFloat: CGFloat? = nil
-    @State private var isDragging: Bool = false
     
     // 每個刻度的視覺高度間距與滑動靈敏度
     private let itemSpacing: CGFloat = 26.0
@@ -97,28 +96,14 @@ struct DialWheelView: View {
                                     startPoint: .top,
                                     endPoint: .bottom
                                 ))
-                                : AnyShapeStyle(isDragging ? activeAccentColor.opacity(0.85) : Color.white.opacity(0.16)),
-                                lineWidth: isDragging ? 1.4 : 1.0
+                                : AnyShapeStyle(dragStartFloatIndex != nil ? activeAccentColor.opacity(0.85) : Color.white.opacity(0.16)),
+                                lineWidth: dragStartFloatIndex != nil ? 1.4 : 1.0
                             )
-                            .shadow(color: (isDragging && topGlowColor == nil) ? activeAccentColor.opacity(0.55) : Color.clear, radius: 8)
+                            .shadow(color: (dragStartFloatIndex != nil && topGlowColor == nil) ? activeAccentColor.opacity(0.55) : Color.clear, radius: 8)
                     )
                 
-                // 拖曳滑動時轉盤左右兩側高亮發光邊線 (滑動時平滑淡入淡出，支援所有轉盤)
-                HStack {
-                    RoundedRectangle(cornerRadius: 1.5)
-                        .fill(activeAccentColor)
-                        .frame(width: 2.2, height: wheelHeight * 0.44)
-                        .shadow(color: activeAccentColor.opacity(0.9), radius: 6, x: 1, y: 0)
-                    Spacer()
-                    RoundedRectangle(cornerRadius: 1.5)
-                        .fill(activeAccentColor)
-                        .frame(width: 2.2, height: wheelHeight * 0.44)
-                        .shadow(color: activeAccentColor.opacity(0.9), radius: 6, x: -1, y: 0)
-                }
-                .opacity(isDragging ? 1.0 : 0.0)
-                .allowsHitTesting(false)
-                
-                // 中央指示窗與指針 (左右兩側指針，拖曳時點亮明亮光暈：EV/快門為琥珀金光，黑柔為白光，具備平滑淡入淡出)
+                // 中央指示窗與指針 (左右兩側指針，拖曳時點亮明亮光暈：EV/快門為琥珀金光，黑柔為白光)
+                let isDragging = (dragStartFloatIndex != nil)
                 let activeGlow = max(selectedGlow, isDragging ? 0.90 : 0.0)
                 HStack(spacing: 0) {
                     Rectangle()
@@ -139,10 +124,12 @@ struct DialWheelView: View {
                 )
                 .shadow(color: activeAccentColor.opacity(activeGlow * 0.85), radius: activeGlow * 7.0)
                 
-                // 滾輪刻度列表 (嚴格鎖定於 wheelHeight 視窗內，使上下漸層遮罩對所有長度刻度皆 100% 生效)
+                // 滾輪刻度列表
                 let centerCalculation = (CGFloat(items.count - 1) / 2.0 - activeFloatIndex) * itemSpacing
+                let isSpecialStyle = (topGlowColor != nil || isContinuous || accentColor == .white)
                 
-                ZStack {
+                if isSpecialStyle {
+                    // 原版白平衡與黑柔刻度列表 (100% 保持 11151ac 原汁原味)
                     VStack(spacing: 0) {
                         ForEach(0..<items.count, id: \.self) { idx in
                             let floatDist = abs(CGFloat(idx) - activeFloatIndex)
@@ -178,28 +165,82 @@ struct DialWheelView: View {
                         }
                     }
                     .offset(y: centerCalculation)
-                }
-                .frame(width: finalWidth, height: wheelHeight)
-                .mask(
-                    LinearGradient(
-                        stops: [
-                            .init(color: .clear, location: 0.0),
-                            .init(color: .black.opacity(0.12), location: 0.14),
-                            .init(color: .black.opacity(0.70), location: 0.28),
-                            .init(color: .black, location: 0.40),
-                            .init(color: .black, location: 0.60),
-                            .init(color: .black.opacity(0.70), location: 0.72),
-                            .init(color: .black.opacity(0.12), location: 0.86),
-                            .init(color: .clear, location: 1.0)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
+                    .allowsHitTesting(false)
+                    // 核心關鍵遮罩：直接對滾動刻度套用上下 alpha 漸層，確保遠離中心的刻度與文字 100% 真正平滑淡出消失至深黑！
+                    .mask(
+                        LinearGradient(
+                            stops: [
+                                .init(color: .clear, location: 0.0),
+                                .init(color: .black.opacity(0.12), location: 0.12),
+                                .init(color: .black.opacity(0.75), location: 0.28),
+                                .init(color: .black, location: 0.38),
+                                .init(color: .black, location: 0.62),
+                                .init(color: .black.opacity(0.75), location: 0.72),
+                                .init(color: .black.opacity(0.12), location: 0.88),
+                                .init(color: .clear, location: 1.0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
                     )
-                )
-                .allowsHitTesting(false)
+                } else {
+                    // EV 與快門刻度列表：照抄 MIST 上下漸層變暗效果，將可視視窗鎖定於 wheelHeight 內套用漸層遮罩，使頂底兩端刻度平滑淡出至深黑
+                    ZStack {
+                        VStack(spacing: 0) {
+                            ForEach(0..<items.count, id: \.self) { idx in
+                                let floatDist = abs(CGFloat(idx) - activeFloatIndex)
+                                let isSelected = (idx == selectedIndex)
+                                let proximity = max(0.0, 1.0 - floatDist / 2.8)
+                                let textOpacity = isSelected ? 1.0 : max(0.0, 0.72 * pow(proximity, 1.3))
+                                let tickOpacity = isSelected ? 1.0 : max(0.0, 0.60 * pow(proximity, 1.3))
+                                let itemColor = secondaryColorForIndex?(idx) ?? (isSelected ? activeAccentColor : Color.white.opacity(tickOpacity))
+                                let itemGlow = glowIntensityForIndex?(idx) ?? 0.0
+                                
+                                HStack(spacing: isCompact ? 4 : 7) {
+                                    Rectangle()
+                                        .fill(itemColor)
+                                        .frame(width: isSelected ? (isCompact ? 8.5 : 12) : (idx % 2 == 0 ? (isCompact ? 5.5 : 8) : (isCompact ? 3.5 : 5)), height: isSelected ? 2.0 : 1.2)
+                                        .shadow(color: itemColor.opacity(itemGlow * 0.9), radius: itemGlow * 6.0)
+                                    
+                                    Text(items[idx])
+                                        .font(.system(size: isCompact ? (isSelected ? 10.5 : 9.5) : (isSelected ? 13.5 : 12.0),
+                                                      weight: isSelected ? .bold : .medium,
+                                                      design: .monospaced))
+                                        .foregroundColor(isSelected ? itemColor : Color.white.opacity(textOpacity))
+                                        .shadow(color: itemColor.opacity(itemGlow * 0.95), radius: itemGlow * 8.0)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.7)
+                                        .frame(maxWidth: .infinity, alignment: isCompact ? .center : .leading)
+                                }
+                                .padding(.horizontal, isCompact ? 4 : 8)
+                                .frame(height: itemSpacing)
+                                .scaleEffect(0.86 + 0.18 * max(0.0, 1.0 - floatDist / 2.0))
+                            }
+                        }
+                        .offset(y: centerCalculation)
+                    }
+                    .frame(width: finalWidth, height: wheelHeight)
+                    .mask(
+                        LinearGradient(
+                            stops: [
+                                .init(color: .clear, location: 0.0),
+                                .init(color: .black.opacity(0.12), location: 0.14),
+                                .init(color: .black.opacity(0.70), location: 0.28),
+                                .init(color: .black, location: 0.40),
+                                .init(color: .black, location: 0.60),
+                                .init(color: .black.opacity(0.70), location: 0.72),
+                                .init(color: .black.opacity(0.12), location: 0.86),
+                                .init(color: .clear, location: 1.0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .allowsHitTesting(false)
+                }
                 
                 // 上下邊緣光暈漸層與立體圓柱深黑遮罩 (深黑漸層變暗，3D 滾筒深度立體感)
-                let maskHeight = wheelHeight * 0.42
+                let maskHeight = wheelHeight * 0.40
                 VStack {
                     if let topGlow = topGlowColor {
                         LinearGradient(
@@ -212,8 +253,8 @@ struct DialWheelView: View {
                         LinearGradient(
                             stops: [
                                 .init(color: Color.black, location: 0.0),
-                                .init(color: Color.black.opacity(0.88), location: 0.38),
-                                .init(color: Color.black.opacity(0.40), location: 0.72),
+                                .init(color: Color.black.opacity(0.85), location: 0.40),
+                                .init(color: Color.black.opacity(0.35), location: 0.75),
                                 .init(color: Color.clear, location: 1.0)
                             ],
                             startPoint: .top,
@@ -235,8 +276,8 @@ struct DialWheelView: View {
                         LinearGradient(
                             stops: [
                                 .init(color: Color.clear, location: 0.0),
-                                .init(color: Color.black.opacity(0.40), location: 0.28),
-                                .init(color: Color.black.opacity(0.88), location: 0.62),
+                                .init(color: Color.black.opacity(0.35), location: 0.25),
+                                .init(color: Color.black.opacity(0.85), location: 0.60),
                                 .init(color: Color.black, location: 1.0)
                             ],
                             startPoint: .top,
@@ -264,11 +305,6 @@ struct DialWheelView: View {
             .highPriorityGesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
-                        if !isDragging {
-                            withAnimation(.easeInOut(duration: 0.18)) {
-                                isDragging = true
-                            }
-                        }
                         if dragStartFloatIndex == nil {
                             let initial = continuousIndex ?? CGFloat(selectedIndex)
                             dragStartFloatIndex = initial
@@ -321,9 +357,6 @@ struct DialWheelView: View {
                         }
                     }
                     .onEnded { value in
-                        withAnimation(.easeInOut(duration: 0.28)) {
-                            isDragging = false
-                        }
                         let startFloat = dragStartFloatIndex ?? CGFloat(selectedIndex)
                         dragStartFloatIndex = nil
                         lastContinuousFloat = nil

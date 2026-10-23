@@ -129,6 +129,8 @@ final class CameraManager: NSObject, ObservableObject {
     private var wbTempOffsetQ: Float = 0
     private var wbTintOffsetQ: Float = 0
     private var lastHUDKelvin: Int = 0
+    private var isWBRamping: Bool = false
+    private var wbTransitionToken: Int = 0
     
     // 黑柔觀景窗即時預覽 (由 CameraPreviewView 註冊，在主執行緒接收合成後的影像)
     var mistPreviewHandler: ((CGImage?) -> Void)?
@@ -873,8 +875,25 @@ final class CameraManager: NSObject, ObservableObject {
         do {
             let newInput = try AVCaptureDeviceInput(device: targetDevice)
             
-            // 在同一個 configuration 區塊內完成：換鏡頭 + 選格式 + 預先定位倍率
-            // → 只觸發一次 Session 重組，且新鏡頭第一幀就是正確焦段 (不會先閃一下 13mm 超廣角)
+            // 讀取切換前舊鏡頭當下的精準色溫與色調 (即定格快照遮罩之色彩基準)
+            var preSwitchTT: AVCaptureDevice.WhiteBalanceTemperatureAndTintValues? = nil
+            if let oldDevice = self.videoDeviceInput?.device {
+                let currentGains = oldDevice.deviceWhiteBalanceGains
+                if self.wbValid(currentGains) {
+                    preSwitchTT = oldDevice.temperatureAndTintValues(for: currentGains)
+                }
+            }
+            if preSwitchTT == nil, self.lastHUDKelvin > 0 {
+                preSwitchTT = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(
+                    temperature: Float(self.lastHUDKelvin),
+                    tint: Float(self.currentWhiteBalanceTint)
+                )
+            }
+            
+            var preLockedGains: AVCaptureDevice.WhiteBalanceGains? = nil
+            
+            // 在同一個 configuration 區塊內完成：換鏡頭 + 選格式 + 預先定位倍率 + 預先鎖定截圖白平衡
+            // → 只觸發一次 Session 重組，且新鏡頭第一幀就是正確焦段與截圖白平衡 (零黑屏、零閃爍)
             session.beginConfiguration()
             if let oldInput = self.videoDeviceInput {
                 session.removeInput(oldInput)
@@ -901,6 +920,16 @@ final class CameraManager: NSObject, ObservableObject {
                     targetDevice.videoZoomFactor = max(minZoom, min(maxZoom, initialZoom))
                     if targetDevice.isGeometricDistortionCorrectionSupported {
                         targetDevice.isGeometricDistortionCorrectionEnabled = true
+                    }
+                    
+                    // 核心關鍵：在新鏡頭加入 Session 前，先強制將其硬體白平衡鎖定在截圖當下的精準色溫與色調！
+                    // 確保新鏡頭送出的第一幀與定格截圖遮罩 100% 零色差、無閃爍無延遲！
+                    if let tt = preSwitchTT, targetDevice.isWhiteBalanceModeSupported(.locked) {
+                        let raw = targetDevice.deviceWhiteBalanceGains(for: tt)
+                        if let locked = self.wbNormalize(raw, maxGain: targetDevice.maxWhiteBalanceGain) {
+                            targetDevice.setWhiteBalanceModeLocked(with: locked, completionHandler: nil)
+                            preLockedGains = locked
+                        }
                     }
                     
                     // 關鍵：新鏡頭加入時立即同步曝光模式與 EV 補償，避免未設置 bias 導致測光跳動
@@ -948,10 +977,15 @@ final class CameraManager: NSObject, ObservableObject {
             // 新鏡頭已成功加入 Session！現在開啟等待新鏡頭的第一幀
             self.isAwaitingNewLensFirstFrame = true
             
-            // 關鍵修正：新鏡頭已綁入 Session，立即套用使用者當前設定的色溫與色調偏移 (保持自訂白平衡不中斷)
-            let currentTempOffset = Float(self.relativeTempOffset)
-            let currentTintOffset = Float(self.relativeTintOffset)
-            self.wbApplyOnSessionQueue(tempOffset: currentTempOffset, tintOffset: currentTintOffset)
+            // 啟動白平衡平滑過渡：先以 preLockedGains 輸出與截圖遮罩 100% 零色差的第一幀，
+            // 隨後平滑漸變 (ramp) 跑到使用者指定的目標偏移色溫！
+            if let initialLocked = preLockedGains, let tt = preSwitchTT {
+                self.startWhiteBalanceTransitionAfterLensSwitch(on: targetDevice, initialLockedGains: initialLocked, fromTT: tt)
+            } else {
+                let currentTempOffset = Float(self.relativeTempOffset)
+                let currentTintOffset = Float(self.relativeTintOffset)
+                self.wbApplyOnSessionQueue(tempOffset: currentTempOffset, tintOffset: currentTintOffset)
+            }
             
             self.observeZoomFactor(for: targetDevice)
             self.updateActivePhysicalLensIndicator(for: targetDevice)
@@ -2133,9 +2167,114 @@ final class CameraManager: NSObject, ObservableObject {
         wbPush(device)
     }
     
+    /// 鏡頭交接專用：先將新鏡頭鎖定在截圖當下的精準色溫與色調，待新鏡頭送出第一幀並淡出定格遮罩後，
+    /// 以約 0.21 秒平滑漸變 (ramp) 跑到使用者指定的目標偏移色溫，達成極致絲滑的白平衡過渡。
+    private func startWhiteBalanceTransitionAfterLensSwitch(
+        on targetDevice: AVCaptureDevice,
+        initialLockedGains: AVCaptureDevice.WhiteBalanceGains,
+        fromTT: AVCaptureDevice.WhiteBalanceTemperatureAndTintValues
+    ) {
+        self.wbTransitionToken += 1
+        let currentToken = self.wbTransitionToken
+        self.isWBRamping = true
+        
+        let isAuto = self.isAutoWhiteBalance || (self.relativeTempOffset == 0 && self.relativeTintOffset == 0)
+        
+        if isAuto {
+            // AUTO 模式：在新鏡頭第一幀送達且遮罩開始淡出後 (約 0.18s)，平滑解鎖恢復為連續自動白平衡
+            sessionQueue.asyncAfter(deadline: .now() + 0.18) { [weak self, weak targetDevice] in
+                guard let self = self, let device = targetDevice,
+                      self.wbTransitionToken == currentToken,
+                      self.currentDevice == device else { return }
+                do {
+                    try device.lockForConfiguration()
+                    if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                        device.whiteBalanceMode = .continuousAutoWhiteBalance
+                    }
+                    device.unlockForConfiguration()
+                } catch {}
+                self.isWBRamping = false
+                self.wbPhase = .auto
+            }
+            return
+        }
+        
+        // 偏移模式：計算目標 offset gains，並從 initialLockedGains 平滑漸變至 finalTargetGains
+        let dT = Float(self.relativeTempOffset)
+        let dTint = Float(self.relativeTintOffset)
+        let baseTemp = fromTT.temperature
+        let baseTint = fromTT.tint
+        
+        guard let g0 = self.wbGains(targetDevice, kelvin: baseTemp, tint: baseTint),
+              let g1 = self.wbGains(targetDevice, kelvin: baseTemp + dT, tint: baseTint + dTint) else {
+            self.isWBRamping = false
+            return
+        }
+        
+        var desired = AVCaptureDevice.WhiteBalanceGains()
+        desired.redGain = initialLockedGains.redGain * g1.redGain / g0.redGain
+        desired.greenGain = initialLockedGains.greenGain * g1.greenGain / g0.greenGain
+        desired.blueGain = initialLockedGains.blueGain * g1.blueGain / g0.blueGain
+        
+        guard let finalTargetGains = self.wbNormalize(desired, maxGain: targetDevice.maxWhiteBalanceGain) else {
+            self.isWBRamping = false
+            return
+        }
+        
+        // 分 6 步平滑內插 (每步約 35ms，總計約 0.21 秒)，配合遮罩淡出時間完美銜接
+        let totalSteps = 6
+        let stepInterval: Double = 0.035
+        
+        for step in 1...totalSteps {
+            let delay = Double(step) * stepInterval
+            sessionQueue.asyncAfter(deadline: .now() + delay) { [weak self, weak targetDevice] in
+                guard let self = self, let device = targetDevice,
+                      self.wbTransitionToken == currentToken,
+                      self.currentDevice == device else { return }
+                
+                let progress = Double(step) / Double(totalSteps)
+                // Smoothstep S-curve 緩動函數，使過渡兩端極致柔和自然
+                let ease = Float(progress * progress * (3.0 - 2.0 * progress))
+                
+                var current = AVCaptureDevice.WhiteBalanceGains()
+                current.redGain = initialLockedGains.redGain + (finalTargetGains.redGain - initialLockedGains.redGain) * ease
+                current.greenGain = initialLockedGains.greenGain + (finalTargetGains.greenGain - initialLockedGains.greenGain) * ease
+                current.blueGain = initialLockedGains.blueGain + (finalTargetGains.blueGain - initialLockedGains.blueGain) * ease
+                
+                if let safeCurrent = self.wbNormalize(current, maxGain: device.maxWhiteBalanceGain) {
+                    do {
+                        try device.lockForConfiguration()
+                        if device.isWhiteBalanceModeSupported(.locked) {
+                            device.setWhiteBalanceModeLocked(with: safeCurrent, completionHandler: nil)
+                        }
+                        device.unlockForConfiguration()
+                    } catch {}
+                    
+                    if step == totalSteps {
+                        self.isWBRamping = false
+                        self.wbAutoGains = initialLockedGains
+                        self.wbTrackedGains = safeCurrent
+                        self.wbSnapshotDeviceID = device.uniqueID
+                        self.wbPhase = .biased
+                        
+                        let tt = device.temperatureAndTintValues(for: safeCurrent)
+                        let kelvin = Int(round(tt.temperature))
+                        let tintShown = Int(self.wbTintOffsetQ)
+                        DispatchQueue.main.async { [weak self] in
+                            guard let self = self else { return }
+                            if self.currentWhiteBalanceKelvin != kelvin { self.currentWhiteBalanceKelvin = kelvin }
+                            if self.currentWhiteBalanceTint != tintShown { self.currentWhiteBalanceTint = tintShown }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    
     /// 在 sessionQueue 以約 2.5Hz 追蹤場景變化 (僅在 Bias 模式下)
     private func wbTickOnSessionQueue() {
         guard wbPhase == .biased, let device = self.currentDevice else { return }
+        if self.isWBRamping { return }
         if device.uniqueID != wbSnapshotDeviceID {
             // 切換鏡頭後新鏡頭重新依當前色溫色調偏移量建立快照並套用，絕不重置 UI
             let currentTempOffset = Float(self.relativeTempOffset)

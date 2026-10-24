@@ -351,10 +351,10 @@ struct CameraHUDOverlay: View {
                 if (hasToneAdjustments || hasFilter) && !camera.isProRAWMode {
                     VStack {
                         Spacer()
-                        HStack(spacing: 8) {
+                        HStack(spacing: 0) {
                             Spacer()
                             
-                            // 5.1 對比與飽和共用回復按鈕 (點擊重設對比與飽和為 0)
+                            // 5.1 對比與飽和共用回復按鈕 (視覺大小維持精簡原樣，點擊感應範圍向外大幅擴展至 46pt+)
                             if hasToneAdjustments {
                                 Button(action: {
                                     withAnimation(.easeOut(duration: 0.22)) {
@@ -377,6 +377,10 @@ struct CameraHUDOverlay: View {
                                     .padding(.horizontal, 11)
                                     .padding(.vertical, 7)
                                     .background(Capsule().fill(Color.black.opacity(0.55)))
+                                    // 核心關鍵：僅向外延伸透明點擊判定區 (Hit-Test Area)，視覺膠囊尺寸 100% 維持原樣
+                                    .padding(.vertical, 10)
+                                    .padding(.horizontal, 5)
+                                    .contentShape(Rectangle())
                                 }
                                 .buttonStyle(InstantFeedbackButtonStyle())
                                 .transition(.asymmetric(
@@ -385,7 +389,7 @@ struct CameraHUDOverlay: View {
                                 ))
                             }
                             
-                            // 5.2 濾鏡 HUD 按鈕 (稍微做大一點，點擊重設回標準原色)
+                            // 5.2 濾鏡 HUD 按鈕 (視覺大小維持精簡原樣，點擊感應範圍向外大幅擴展至 46pt+)
                             if hasFilter {
                                 Button(action: {
                                     HapticService.shared.buttonTap()
@@ -411,6 +415,10 @@ struct CameraHUDOverlay: View {
                                     .padding(.horizontal, 13)
                                     .padding(.vertical, 7.5)
                                     .background(Capsule().fill(Color.black.opacity(0.55)))
+                                    // 核心關鍵：僅向外延伸透明點擊判定區 (Hit-Test Area)，視覺膠囊尺寸 100% 維持原樣
+                                    .padding(.vertical, 10)
+                                    .padding(.horizontal, 5)
+                                    .contentShape(Rectangle())
                                 }
                                 .buttonStyle(InstantFeedbackButtonStyle())
                                 .transition(.asymmetric(
@@ -421,8 +429,8 @@ struct CameraHUDOverlay: View {
                         }
                         .animation(.easeOut(duration: 0.22), value: hasToneAdjustments)
                         .animation(.easeOut(duration: 0.22), value: hasFilter)
-                        .padding(.trailing, 10)
-                        .padding(.bottom, 10)
+                        .padding(.trailing, 5)
+                        .padding(.bottom, 0)
                     }
                 }
                 

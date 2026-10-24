@@ -213,6 +213,11 @@ enum CameraFilter: Int, CaseIterable, Identifiable {
             finalSaturation = max(0.0, min(2.0, baseSaturation * satMultiplier))
         }
         
+        // 若無需調整 (標準原色、對比與飽和皆為 1.0 且無亮度偏移)，直接回傳原圖，避免 CIColorControls 重新計算或引起伽瑪轉換
+        if finalContrast == 1.0 && finalSaturation == 1.0 && baseBrightness == 0.0 {
+            return image
+        }
+        
         if let cc = CIFilter(name: "CIColorControls") {
             cc.setValue(image, forKey: kCIInputImageKey)
             cc.setValue(finalContrast, forKey: kCIInputContrastKey)
@@ -462,6 +467,7 @@ final class CameraManager: NSObject, ObservableObject {
         .highQualityDownsample: true
     ])
     private static let sRGBColorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+    private static let deviceRGBColorSpace = CGColorSpaceCreateDeviceRGB()
     private var latestRenderedPreviewCGImage: CGImage? = nil
     
     // iOS 17+ 畫面與拍照水平方向協調器
@@ -1221,7 +1227,7 @@ final class CameraManager: NSObject, ObservableObject {
         
         let mistFraction = CGFloat(self.blackMistIntensity) / 100.0 * CameraManager.mistMaxStrength
         let filter = self.activeFilter
-        let isCustomRenderActive = (self.isStyleMode || filter != .standard || self.activeContrastStep != 0 || self.activeSaturationStep != 0 || mistFraction > 0)
+        let isCustomRenderActive = (filter != .standard || self.activeContrastStep != 0 || self.activeSaturationStep != 0 || mistFraction > 0)
         if isCustomRenderActive, let previewCG = self.renderRealtimePreview(from: pb, filter: filter, fraction: mistFraction) {
             pixelBufferLock.unlock()
             return UIImage(cgImage: previewCG)
@@ -1230,7 +1236,8 @@ final class CameraManager: NSObject, ObservableObject {
         let ciImage = CIImage(cvPixelBuffer: pb)
         pixelBufferLock.unlock()
         
-        guard let cgImage = self.ciContext.createCGImage(ciImage, from: ciImage.extent, format: .BGRA8, colorSpace: CameraManager.sRGBColorSpace) else {
+        let targetColorSpace = ciImage.colorSpace ?? CGColorSpace(name: CGColorSpace.itur_709) ?? CameraManager.deviceRGBColorSpace
+        guard let cgImage = self.ciContext.createCGImage(ciImage, from: ciImage.extent, format: .BGRA8, colorSpace: targetColorSpace) else {
             return nil
         }
         return UIImage(cgImage: cgImage)
@@ -2638,6 +2645,9 @@ final class CameraManager: NSObject, ObservableObject {
         let base = rawCI.transformed(by: CGAffineTransform(scaleX: s, y: s))
         let baseExt = base.extent
         
+        // 取得相機硬體串流之原生色彩空間 (ITU-R BT.709 或 Display P3)，維持與 AVCaptureVideoPreviewLayer 100% 相同之伽瑪與對比
+        let targetColorSpace = rawCI.colorSpace ?? CGColorSpace(name: CGColorSpace.itur_709) ?? CameraManager.deviceRGBColorSpace
+        
         // 1. 光學黑柔漫射階段 (優先作用於原始光學訊號)
         var opticalCI = base
         if f > 0 {
@@ -2645,7 +2655,7 @@ final class CameraManager: NSObject, ObservableObject {
             let tiny = base.transformed(by: CGAffineTransform(scaleX: gs, y: gs))
             guard let glowTiny = makeMistGlow(from: tiny, fraction: f) else {
                 let out = filter.apply(to: base, contrastStep: activeContrastStep, saturationStep: activeSaturationStep).cropped(to: baseExt)
-                return ciContext.createCGImage(out, from: baseExt, format: .BGRA8, colorSpace: CameraManager.sRGBColorSpace)
+                return ciContext.createCGImage(out, from: baseExt, format: .BGRA8, colorSpace: targetColorSpace)
             }
             let glow = glowTiny
                 .transformed(by: CGAffineTransform(scaleX: 1.0 / gs, y: 1.0 / gs))
@@ -2658,7 +2668,7 @@ final class CameraManager: NSObject, ObservableObject {
         
         // 2. 色彩風格與對比/飽和度調色階段 (施加於光學影像上)
         let gradedCI = filter.apply(to: opticalCI, contrastStep: activeContrastStep, saturationStep: activeSaturationStep).cropped(to: baseExt)
-        return ciContext.createCGImage(gradedCI, from: baseExt, format: .BGRA8, colorSpace: CameraManager.sRGBColorSpace)
+        return ciContext.createCGImage(gradedCI, from: baseExt, format: .BGRA8, colorSpace: targetColorSpace)
     }
     
     // MARK: - AF-C 連續自動對焦與 AF-S 單次對焦
@@ -2994,10 +3004,10 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
         }
         
         // 黑柔、風格濾鏡與對比/飽和度調色觀景窗即時預覽 (GPU Metal 渲染)
-        // 在風格模式 (isStyleMode) 下保持連續活躍渲染，切換濾鏡無縫切換，絕不隱藏圖層，徹底根除黑白閃爍！
+        // 僅當有實質濾鏡、黑柔或對比/飽和度調色時才啟動 Metal 預覽層，未調色時保持 100% 原廠硬體預覽，確保零色差與零對比變化！
         let mistFraction = CGFloat(self.blackMistIntensity) / 100.0 * CameraManager.mistMaxStrength
         let filter = self.activeFilter
-        let isCustomRenderActive = (self.isStyleMode || filter != .standard || self.activeContrastStep != 0 || self.activeSaturationStep != 0 || mistFraction > 0)
+        let isCustomRenderActive = (filter != .standard || self.activeContrastStep != 0 || self.activeSaturationStep != 0 || mistFraction > 0)
         
         if isCustomRenderActive {
             if self.isAppActiveForGPU, now - self.lastMistPreviewTime >= 0.028, let pb = CMSampleBufferGetImageBuffer(sampleBuffer) {
@@ -3279,7 +3289,8 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
         // 2. 套用指定風格濾鏡與對比度/飽和度 (將色調曲線、黑白反差、膠片調色統一作用於光學畫面)
         let finalCI = filter.apply(to: ciImage, contrastStep: activeContrastStep, saturationStep: activeSaturationStep).cropped(to: extent)
         
-        guard let outputCG = self.ciContext.createCGImage(finalCI, from: extent, format: .BGRA8, colorSpace: CameraManager.sRGBColorSpace) else { return nil }
+        let targetColorSpace = ciImage.colorSpace ?? CameraManager.sRGBColorSpace
+        guard let outputCG = self.ciContext.createCGImage(finalCI, from: extent, format: .BGRA8, colorSpace: targetColorSpace) else { return nil }
         
         // 3. 完整複製原照片之 Metadata (含 Exif, TIFF, MakerApple, GPS, 鏡頭參數等)
         var metadata: [String: Any] = photo.metadata

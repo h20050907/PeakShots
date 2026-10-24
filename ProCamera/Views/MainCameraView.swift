@@ -345,13 +345,6 @@ struct MainCameraView: View {
                         Rectangle()
                             .stroke(Color.white.opacity(0.18), lineWidth: 0.8)
                     )
-                    .contentShape(Rectangle())
-                    .onTapGesture(count: 2) {
-                        HapticService.shared.buttonTap()
-                        withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
-                            camera.isStyleMode.toggle()
-                        }
-                    }
                     
                     // =====================================================
                     // 觀景窗右側嚴格等距固定間隙 (與左側 100% 對稱，模式切換零跳動)

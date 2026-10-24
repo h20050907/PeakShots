@@ -357,7 +357,9 @@ struct CameraHUDOverlay: View {
                             // 5.1 對比與飽和共用回復按鈕 (點擊重設對比與飽和為 0)
                             if hasToneAdjustments {
                                 Button(action: {
-                                    camera.resetToneAdjustments()
+                                    withAnimation(.easeOut(duration: 0.22)) {
+                                        camera.resetToneAdjustments()
+                                    }
                                 }) {
                                     HStack(spacing: 5) {
                                         Image(systemName: "arrow.counterclockwise")
@@ -376,7 +378,7 @@ struct CameraHUDOverlay: View {
                                     .padding(.vertical, 7)
                                     .background(Capsule().fill(Color.black.opacity(0.55)))
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(InstantFeedbackButtonStyle())
                                 .transition(.asymmetric(
                                     insertion: .scale(scale: 0.85).combined(with: .opacity),
                                     removal: .scale(scale: 0.85).combined(with: .opacity)
@@ -387,7 +389,7 @@ struct CameraHUDOverlay: View {
                             if hasFilter {
                                 Button(action: {
                                     HapticService.shared.buttonTap()
-                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                                    withAnimation(.easeOut(duration: 0.22)) {
                                         camera.setFilter(.standard)
                                     }
                                 }) {
@@ -410,13 +412,15 @@ struct CameraHUDOverlay: View {
                                     .padding(.vertical, 7.5)
                                     .background(Capsule().fill(Color.black.opacity(0.55)))
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(InstantFeedbackButtonStyle())
                                 .transition(.asymmetric(
                                     insertion: .scale(scale: 0.85).combined(with: .opacity),
                                     removal: .scale(scale: 0.85).combined(with: .opacity)
                                 ))
                             }
                         }
+                        .animation(.easeOut(duration: 0.22), value: hasToneAdjustments)
+                        .animation(.easeOut(duration: 0.22), value: hasFilter)
                         .padding(.trailing, 10)
                         .padding(.bottom, 10)
                     }
@@ -429,5 +433,15 @@ struct CameraHUDOverlay: View {
                 }
             }
         }
+    }
+}
+
+/// 零延遲按鍵觸控回饋樣式：手指按下即時物理微縮 (0.91) 與半透明，手指鬆開立即響應淡出
+struct InstantFeedbackButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.91 : 1.0)
+            .opacity(configuration.isPressed ? 0.72 : 1.0)
+            .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
     }
 }

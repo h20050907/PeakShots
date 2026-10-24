@@ -364,9 +364,9 @@ struct CameraHUDOverlay: View {
                                             .font(.system(size: 10, weight: .bold))
                                             .foregroundColor(.white.opacity(0.85))
                                         
-                                        let cText = camera.activeContrastStep != 0 ? "C\(camera.activeContrastStep > 0 ? "+" : "")\(camera.activeContrastStep)" : ""
                                         let sText = camera.activeSaturationStep != 0 ? "S\(camera.activeSaturationStep > 0 ? "+" : "")\(camera.activeSaturationStep)" : ""
-                                        let summary = [cText, sText].filter { !$0.isEmpty }.joined(separator: " ")
+                                        let cText = camera.activeContrastStep != 0 ? "C\(camera.activeContrastStep > 0 ? "+" : "")\(camera.activeContrastStep)" : ""
+                                        let summary = [sText, cText].filter { !$0.isEmpty }.joined(separator: " ")
                                         
                                         Text(summary.isEmpty ? "還原" : summary)
                                             .font(.system(size: 11.5, weight: .heavy, design: .monospaced))

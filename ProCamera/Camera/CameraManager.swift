@@ -2244,7 +2244,7 @@ final class CameraManager: NSObject, ObservableObject {
         self.setFilter(.standard)
     }
     
-    // MARK: - 對比度與飽和度微調控制 (預覽窗左側/右側上下滑動)
+    // MARK: - 對比度與飽和度微調控制 (預覽窗左側飽和度 / 右側對比度上下滑動)
     
     func increaseContrast() {
         guard activeContrastStep < 5 else { return }

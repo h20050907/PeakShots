@@ -66,7 +66,7 @@ struct CameraPreviewView: UIViewRepresentable {
             doubleTapGesture.numberOfTapsRequired = 2
             tapGesture.require(toFail: doubleTapGesture)
             
-            // 4. 在風格模式下滑動控制：水平滑動切換濾鏡；左半邊垂直滑動改變對比度，右半邊垂直滑動改變飽和度
+            // 4. 在風格模式下滑動控制：水平滑動切換濾鏡；左半邊垂直滑動改變飽和度，右半邊垂直滑動改變對比度
             let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
             pan.cancelsTouchesInView = false
             pan.delegate = self
@@ -125,19 +125,19 @@ struct CameraPreviewView: UIViewRepresentable {
                     let isLeftSide = panStartLocation.x < bounds.width / 2.0
                     
                     if translation.y <= -threshold {
-                        // 往上滑動：數值調高
+                        // 往上滑動：數值調高 (左半邊飽和度，右半邊對比度)
                         if isLeftSide {
-                            onContrastUp?()
-                        } else {
                             onSaturationUp?()
+                        } else {
+                            onContrastUp?()
                         }
                         recognizer.setTranslation(.zero, in: self)
                     } else if translation.y >= threshold {
-                        // 往下滑動：數值調低
+                        // 往下滑動：數值調低 (左半邊飽和度，右半邊對比度)
                         if isLeftSide {
-                            onContrastDown?()
-                        } else {
                             onSaturationDown?()
+                        } else {
+                            onContrastDown?()
                         }
                         recognizer.setTranslation(.zero, in: self)
                     }

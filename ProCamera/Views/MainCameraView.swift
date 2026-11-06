@@ -29,18 +29,36 @@ struct MainCameraView: View {
     // 黑柔濾鏡強度刻度 (0% ~ 100%)
     private let blackMistItems: [String] = (0...10).map { "\($0 * 10)%" }
     
+    @ObservedObject private var orientationMonitor = PhysicalOrientationMonitor.shared
+    
     var body: some View {
         GeometryReader { geo in
+            let isPortrait = orientationMonitor.isPortraitLayout
+            let screenW = geo.size.width
             let fullHeight = geo.size.height
             let viewfinderWidth = fullHeight * (4.0 / 3.0)
             let leadingSafe = max(geo.safeAreaInsets.leading, 58.0)
             let trailingSafe = max(geo.safeAreaInsets.trailing, 14.0)
             let leftWidth: CGFloat = 102.0
             let rightWidth: CGFloat = 170.0 // 102 (wheel) + 10 (spacing) + 58 (focal picker)
-            let totalAvailable = geo.size.width - leadingSafe - trailingSafe
+            let totalAvailable = screenW - leadingSafe - trailingSafe
             let contentWidth = leftWidth + viewfinderWidth + rightWidth
             let symmetricGap = max(6.0, (totalAvailable - contentWidth) / 2.0)
             let leftWheelHeight = camera.showHistogram ? 134.0 : 174.0
+            
+            // 直向版面 (在橫向視窗內旋轉 -90°)：容器座標寬 = 螢幕高、高 = 螢幕寬
+            let pW = fullHeight
+            let pH = screenW
+            let pTop: CGFloat = 54.0                 // 觀景窗緊貼動態島下方
+            let pVfH = pW * (4.0 / 3.0)
+            let pBottomInset: CGFloat = 16.0
+            let pAvail = max(170.0, pH - pTop - pVfH - pBottomInset)
+            let pWheel = min(220.0, pAvail - 30.0)
+            
+            // 觀景窗在螢幕上的中心點 (直向時位於靠近動態島的一側)
+            let vfCenter = isPortrait
+                ? CGPoint(x: pTop + pVfH / 2.0, y: fullHeight / 2.0)
+                : CGPoint(x: leadingSafe + leftWidth + symmetricGap + viewfinderWidth / 2.0, y: fullHeight / 2.0)
             
             ZStack {
                 Color.black
@@ -53,21 +71,164 @@ struct MainCameraView: View {
                         }
                     }
                 
-                HStack(alignment: .center, spacing: 0) {
+                if isPortrait {
                     // =====================================================
-                    // 0. 左側避開動態島挖孔安全間距 (保證在任何橫向握持下均不遮擋 UI)
-                    // =====================================================
-                    Color.clear
-                        .frame(width: leadingSafe, height: fullHeight)
-                    
-                    // =====================================================
-                    // 1. 左側核心控制欄 (全面鎖定 102pt 寬度)：
-                    //    時間與電量 -> 直方圖 -> 快門/WB滾輪 (ZStack 零尺寸位移無縫切換) -> 快速按鈕列
+                    // 直向版面：觀景窗在上 (動態島側)，所有轉盤集中於下方 (充電孔側)
                     // =====================================================
                     VStack(spacing: 0) {
-                        Spacer(minLength: 0)
+                        Color.clear
+                            .frame(height: pTop + pVfH)
+                            .allowsHitTesting(false)
                         
-                        // (1) 時間與電量顯示 (一上一下垂直排列，位於直方圖正上方)
+                        HStack(alignment: .center, spacing: 8) {
+                            shutterWBWheel(wheelHeight: pWheel)
+                            
+                            VStack(spacing: 8) {
+                                statusAndHistogram
+                                quickButtons
+                            }
+                            .frame(width: 102)
+                            
+                            evMistColumn(evWheelHeight: pWheel)
+                                .frame(width: 102)
+                            
+                            FocalLengthPickerView(
+                                camera: camera,
+                                onOpenGallery: {
+                                    HapticService.shared.buttonTap()
+                                    withAnimation(.easeOut(duration: 0.20)) {
+                                        showPhotoPreview = true
+                                    }
+                                },
+                                buttonHeight: pAvail < 295 ? 20 : 22,
+                                buttonSpacing: 3
+                            )
+                            .frame(width: 58)
+                        }
+                        .frame(width: pW, height: pAvail)
+                        
+                        Spacer(minLength: 0)
+                    }
+                    .frame(width: pW, height: pH)
+                    .rotationEffect(.degrees(-90))
+                    .position(x: screenW / 2.0, y: fullHeight / 2.0)
+                } else {
+                    landscapeControls(
+                        fullHeight: fullHeight,
+                        screenW: screenW,
+                        leadingSafe: leadingSafe,
+                        symmetricGap: symmetricGap,
+                        viewfinderWidth: viewfinderWidth,
+                        leftWheelHeight: leftWheelHeight
+                    )
+                }
+                
+                // 中央核心觀景窗 (橫/直向共用同一個實體，切換版面時不重建相機預覽層)
+                viewfinder
+                    .frame(width: isPortrait ? pW : viewfinderWidth, height: isPortrait ? pVfH : fullHeight)
+                    .clipped()
+                    .overlay(
+                        Rectangle()
+                            .stroke(Color.white.opacity(0.18), lineWidth: 0.8)
+                    )
+                    .rotationEffect(.degrees(isPortrait ? -90 : 0))
+                    .position(vfCenter)
+                
+                // 相簿瀏覽器 (在同一視圖階層內無縫淡入淡出，徹底杜絕 fullScreenCover 的白底閃爍與轉場卡頓)
+                if showPhotoPreview {
+                    PhotoGalleryBrowserView(camera: camera, onDismiss: {
+                        withAnimation(.easeOut(duration: 0.20)) {
+                            showPhotoPreview = false
+                        }
+                    })
+                    .transition(.opacity)
+                    .zIndex(100)
+                }
+            }
+        }
+        .ignoresSafeArea(.all)
+        .statusBar(hidden: true)
+        .persistentSystemOverlays(.hidden)
+        .onAppear {
+            camera.setPortraitLayout(orientationMonitor.isPortraitLayout)
+        }
+        .onChange(of: orientationMonitor.isPortraitLayout) { _, portrait in
+            camera.setPortraitLayout(portrait)
+        }
+        // 僅在透過實體 Camera Control 按鈕改變 EV 時同步右側滾輪，避免干擾手指觸控滑動
+        .onChange(of: camera.hardwareEVBias) { oldEV, newEV in
+            if let closestIdx = evValues.enumerated().min(by: { abs($0.element - newEV) < abs($1.element - newEV) })?.offset {
+                if closestIdx != evIndex {
+                    evIndex = closestIdx
+                }
+            }
+        }
+    }
+    
+    // MARK: - 橫向版面 (原版配置：左側控制欄 / 觀景窗佔位 / 右側轉盤與焦段列)
+    
+    @ViewBuilder
+    private func landscapeControls(fullHeight: CGFloat, screenW: CGFloat, leadingSafe: CGFloat, symmetricGap: CGFloat, viewfinderWidth: CGFloat, leftWheelHeight: CGFloat) -> some View {
+        HStack(alignment: .center, spacing: 0) {
+            // 0. 左側避開動態島挖孔安全間距
+            Color.clear
+                .frame(width: leadingSafe, height: fullHeight)
+            
+            // 1. 左側核心控制欄 (102pt)：時間與電量 -> 直方圖 -> 快門/WB滾輪 -> 快速按鈕列
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                statusAndHistogram
+                Color.clear
+                    .frame(height: 10)
+                shutterWBWheel(wheelHeight: leftWheelHeight)
+                quickButtons
+                    .padding(.top, 10)
+                Spacer(minLength: 0)
+            }
+            .frame(width: 102)
+            .frame(maxHeight: fullHeight)
+            
+            Color.clear
+                .frame(width: symmetricGap, height: fullHeight)
+            
+            // 2. 觀景窗佔位 (實際觀景窗於上層 ZStack 以共用實體繪製)
+            Color.clear
+                .frame(width: viewfinderWidth, height: fullHeight)
+                .allowsHitTesting(false)
+            
+            Color.clear
+                .frame(width: symmetricGap, height: fullHeight)
+            
+            // 3. 右側控制區 (170pt：102pt 轉盤 + 10pt 間距 + 58pt 焦段列)
+            HStack(alignment: .center, spacing: 10) {
+                evMistColumn(evWheelHeight: 174.0)
+                    .frame(width: 102)
+                
+                FocalLengthPickerView(
+                    camera: camera,
+                    onOpenGallery: {
+                        HapticService.shared.buttonTap()
+                        withAnimation(.easeOut(duration: 0.20)) {
+                            showPhotoPreview = true
+                        }
+                    }
+                )
+                .frame(width: 58)
+            }
+            .frame(width: 170)
+            .frame(maxHeight: fullHeight)
+            
+            Spacer(minLength: 0)
+        }
+        .frame(width: screenW, height: fullHeight)
+    }
+    
+    // MARK: - 共用元件
+    
+    /// 時間與電量 + 即時曝光直方圖
+    @ViewBuilder
+    private var statusAndHistogram: some View {
+        VStack(spacing: 0) {
                         SystemStatusBarView()
                         
                         // (2) 即時曝光直方圖 (可於設定中關閉)
@@ -80,14 +241,12 @@ struct MainCameraView: View {
                             )
                             .padding(.top, 4)
                         }
-                        
-                        // 轉盤模組與直方圖的間距：與下方按鈕間距完全一致 (固定 10pt，對稱美觀)
-                        Color.clear
-                            .frame(height: 10)
-                        
-                        // (3) 左側滾輪區 (ZStack 疊加，尺寸、位置與邊框 100% 絕對一致，模式切換零位移)：
-                        // 標準模式下為快門速度滾輪 (SHUTTER)；
-                        // 風格模式下為色溫 (TEMP) 與色調 (TINT) 雙滾輪，兩端具備強烈漫射光暈
+        }
+    }
+    
+    /// 標準模式：快門速度滾輪；風格模式：色溫 / 色調雙滾輪 (ZStack 零位移切換)
+    @ViewBuilder
+    private func shutterWBWheel(wheelHeight: CGFloat) -> some View {
                         ZStack {
                             // [標準模式] 快門速度滾輪
                             VStack(spacing: 2) {
@@ -121,7 +280,7 @@ struct MainCameraView: View {
                                     items: CameraManager.shutterSpeeds.map { $0.title },
                                     selectedIndex: $shutterIndex,
                                     defaultIndex: 0,
-                                    wheelHeight: leftWheelHeight,
+                                    wheelHeight: wheelHeight,
                                     customWidth: 102,
                                     showTitle: false,
                                     accentColor: .amberGold,
@@ -131,7 +290,7 @@ struct MainCameraView: View {
                                 )
                             }
                             .id("normal_shutter_container")
-                            .frame(width: 102, height: 17.0 + leftWheelHeight)
+                            .frame(width: 102, height: 17.0 + wheelHeight)
                             .opacity(camera.isStyleMode ? 0.0 : 1.0)
                             .allowsHitTesting(!camera.isStyleMode)
                             
@@ -168,7 +327,7 @@ struct MainCameraView: View {
                                         items: relativeTempItems,
                                         selectedIndex: $camera.relativeTempIndex,
                                         defaultIndex: CameraManager.defaultTempIndex,
-                                        wheelHeight: leftWheelHeight,
+                                        wheelHeight: wheelHeight,
                                         customWidth: 49.5,
                                         showTitle: false,
                                         accentColor: .white,
@@ -186,7 +345,7 @@ struct MainCameraView: View {
                                         items: relativeTintItems,
                                         selectedIndex: $camera.relativeTintIndex,
                                         defaultIndex: CameraManager.defaultTintIndex,
-                                        wheelHeight: leftWheelHeight,
+                                        wheelHeight: wheelHeight,
                                         customWidth: 49.5,
                                         showTitle: false,
                                         accentColor: .white,
@@ -201,14 +360,17 @@ struct MainCameraView: View {
                                 .frame(width: 102)
                             }
                             .id("style_wb_container")
-                            .frame(width: 102, height: 17.0 + leftWheelHeight)
+                            .frame(width: 102, height: 17.0 + wheelHeight)
                             .opacity(camera.isStyleMode ? 1.0 : 0.0)
                             .allowsHitTesting(camera.isStyleMode)
                         }
-                        .frame(width: 102, height: 17.0 + leftWheelHeight)
+                        .frame(width: 102, height: 17.0 + wheelHeight)
                         .animation(.easeInOut(duration: 0.22), value: camera.isStyleMode)
-                        
-                        // (4) 外層快速模式按鈕群 (左下 4 個按鈕：2x2 排列，與轉盤維持緊湊舒適的 10pt 間距)
+    }
+    
+    /// 快速模式按鈕群 (HEIF/RAW、畫質、AF、九宮格、浮水印)
+    @ViewBuilder
+    private var quickButtons: some View {
                         VStack(spacing: 5) {
                             // 列 1：HEIF / ProRAW + 畫質模式 (STD / HI-RES) (放大按鈕)
                             HStack(spacing: 5) {
@@ -305,59 +467,61 @@ struct MainCameraView: View {
                                 }
                                 .buttonStyle(.plain)
                             }
-                        }
-                        .padding(.top, 10)
-                        
-                        Spacer(minLength: 0)
-                    }
-                    .frame(width: 102)
-                    .frame(maxHeight: fullHeight)
-                    
-                    // =====================================================
-                    // 觀景窗左側嚴格等距固定間隙 (與右側 100% 對稱，模式切換零跳動)
-                    // =====================================================
-                    Color.clear
-                        .frame(width: symmetricGap, height: fullHeight)
-                    
-                    // =====================================================
-                    // 2. 中央核心觀景窗：100% 滿高度 4:3 原生畫幅 (上下零黑邊、無底部遮擋)
-                    // =====================================================
-                    ZStack {
-                        if camera.permissionGranted {
-                            CameraPreviewView(camera: camera)
-                        } else {
-                            VStack(spacing: 12) {
-                                Image(systemName: "camera.fill")
-                                    .font(.system(size: 36))
-                                    .foregroundColor(.gray)
-                                Text("請至 iPhone「設定」允許相機權限")
-                                    .foregroundColor(.white)
-                                    .font(.system(size: 14, weight: .medium))
+
+                            // 列 3：浮水印開關 (照片下方黑色資訊條：Logo + App 名稱 / 時間 + EXIF)
+                            Button(action: {
+                                HapticService.shared.buttonTap()
+                                camera.isWatermarkEnabled.toggle()
+                            }) {
+                                let on = camera.isWatermarkEnabled
+                                HStack(spacing: 4) {
+                                    Image(systemName: "rectangle.bottomthird.inset.filled")
+                                        .font(.system(size: 11, weight: .semibold))
+                                    Text("MARK")
+                                        .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                                }
+                                .foregroundColor(on ? .amberGold : .white.opacity(0.55))
+                                .frame(width: 102, height: 28)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 7)
+                                        .fill(on ? Color.amberGold.opacity(0.14) : Color(white: 0.13))
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 7)
+                                        .stroke(on ? Color.amberGold : Color.white.opacity(0.18), lineWidth: on ? 1.2 : 0.9)
+                                )
+                                // RAW (DNG) 無法加入浮水印，開啟 RAW 時按鈕淡化提示
+                                .opacity(camera.isProRAWMode ? 0.4 : 1.0)
                             }
+                            .buttonStyle(.plain)
                         }
-                        
-                        // 4:3 觀景窗內左上角 HUD、點擊對焦框與九宮格
-                        CameraHUDOverlay(camera: camera, showGrid: $showGrid)
-                    }
-                    .frame(width: viewfinderWidth, height: fullHeight)
-                    .clipped()
-                    .overlay(
-                        Rectangle()
-                            .stroke(Color.white.opacity(0.18), lineWidth: 0.8)
-                    )
-                    
-                    // =====================================================
-                    // 觀景窗右側嚴格等距固定間隙 (與左側 100% 對稱，模式切換零跳動)
-                    // =====================================================
-                    Color.clear
-                        .frame(width: symmetricGap, height: fullHeight)
-                    
-                    // =====================================================
-                    // 3. 右側控制區 (總寬度嚴格鎖定 170pt：102pt 轉盤 + 10pt 間距 + 58pt 焦段列)
-                    //    曝光補償滾輪 (EXP EV) / 黑柔調節 (MIST) (ZStack 零尺寸位移無縫切換)
-                    // =====================================================
-                    HStack(alignment: .center, spacing: 10) {
-                        // 曝光補償滾輪 (EXP EV) / 黑柔濾鏡滾輪 (MIST)
+    }
+    
+    /// 觀景窗 (相機預覽 + HUD)
+    @ViewBuilder
+    private var viewfinder: some View {
+        ZStack {
+            if camera.permissionGranted {
+                CameraPreviewView(camera: camera)
+            } else {
+                VStack(spacing: 12) {
+                    Image(systemName: "camera.fill")
+                        .font(.system(size: 36))
+                        .foregroundColor(.gray)
+                    Text("請至 iPhone「設定」允許相機權限")
+                        .foregroundColor(.white)
+                        .font(.system(size: 14, weight: .medium))
+                }
+            }
+            
+            // 觀景窗內左上角 HUD、點擊對焦框與九宮格
+            CameraHUDOverlay(camera: camera, showGrid: $showGrid)
+        }
+    }
+    
+    /// 曝光補償 (EV) / 黑柔 (MIST) 滾輪欄
+    @ViewBuilder
+    private func evMistColumn(evWheelHeight: CGFloat) -> some View {
                         VStack(spacing: 2) {
                             Spacer(minLength: 0)
                             
@@ -423,7 +587,7 @@ struct MainCameraView: View {
                             // 轉盤主體區域 (常駐底板與常駐遮罩，模式切換時遮罩與底板絕對不跳動、不重繪、不消失重開)
                             ZStack {
                                 // 1. 常駐底板 (EV 與 MIST 100% 統一，常態顯示不重開)
-                                ExposureDialWheelBase(width: 102, height: 174.0)
+                                ExposureDialWheelBase(width: 102, height: evWheelHeight)
                                 
                                 // 2. EV 刻度滾輪內容
                                 ExposureDialWheelView(
@@ -431,7 +595,7 @@ struct MainCameraView: View {
                                     items: evValues.map { String(format: "%+.1f", $0) },
                                     selectedIndex: $evIndex,
                                     defaultIndex: 9,
-                                    wheelHeight: 174.0,
+                                    wheelHeight: evWheelHeight,
                                     customWidth: 102,
                                     showTitle: false,
                                     accentColor: .amberGold,
@@ -450,7 +614,7 @@ struct MainCameraView: View {
                                     items: blackMistItems,
                                     selectedIndex: $camera.blackMistIndex,
                                     defaultIndex: 0,
-                                    wheelHeight: 174.0,
+                                    wheelHeight: evWheelHeight,
                                     customWidth: 102,
                                     showTitle: false,
                                     accentColor: .white,
@@ -469,58 +633,14 @@ struct MainCameraView: View {
                                 .allowsHitTesting(camera.isStyleMode)
                                 
                                 // 4. 常駐頂層遮罩 (在刻度滾輪之上常駐顯示，切換時絕對不閃爍、不消失重開)
-                                ExposureDialWheelOverlay(width: 102, height: 174.0)
+                                ExposureDialWheelOverlay(width: 102, height: evWheelHeight)
                                     .allowsHitTesting(false)
                             }
-                            .frame(width: 102, height: 174.0)
+                            .frame(width: 102, height: evWheelHeight)
                             .animation(.easeInOut(duration: 0.22), value: camera.isStyleMode)
                             
                             Spacer(minLength: 0)
                         }
-                        .frame(width: 102)
-                        
-                        // 右側最外欄：焦段快速按鈕列 (上方顯示 ULTRA-WIDE / WIDE / TELE) + 相片縮圖
-                        FocalLengthPickerView(
-                            camera: camera,
-                            onOpenGallery: {
-                                HapticService.shared.buttonTap()
-                                withAnimation(.easeOut(duration: 0.20)) {
-                                    showPhotoPreview = true
-                                }
-                            }
-                        )
-                        .frame(width: 58)
-                    }
-                    .frame(width: 170)
-                    .frame(maxHeight: fullHeight)
-                    
-                    Spacer(minLength: 0)
-                }
-                .frame(width: geo.size.width, height: fullHeight)
-                
-                // 相簿瀏覽器 (在同一視圖階層內無縫淡入淡出，徹底杜絕 fullScreenCover 的白底閃爍與轉場卡頓)
-                if showPhotoPreview {
-                    PhotoGalleryBrowserView(camera: camera, onDismiss: {
-                        withAnimation(.easeOut(duration: 0.20)) {
-                            showPhotoPreview = false
-                        }
-                    })
-                    .transition(.opacity)
-                    .zIndex(100)
-                }
-            }
-        }
-        .ignoresSafeArea(.all)
-        .statusBar(hidden: true)
-        .persistentSystemOverlays(.hidden)
-        // 僅在透過實體 Camera Control 按鈕改變 EV 時同步右側滾輪，避免干擾手指觸控滑動
-        .onChange(of: camera.hardwareEVBias) { oldEV, newEV in
-            if let closestIdx = evValues.enumerated().min(by: { abs($0.element - newEV) < abs($1.element - newEV) })?.offset {
-                if closestIdx != evIndex {
-                    evIndex = closestIdx
-                }
-            }
-        }
     }
 }
 

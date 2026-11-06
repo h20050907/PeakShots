@@ -4,6 +4,9 @@ import SwiftUI
 struct FocalLengthPickerView: View {
     @ObservedObject var camera: CameraManager
     var onOpenGallery: () -> Void
+    /// 焦段按鈕高度與間距 (直向版面空間較小時可縮小)
+    var buttonHeight: CGFloat = 23
+    var buttonSpacing: CGFloat = 4
     
     /// 即時推導當前選取焦段對應之鏡頭副標題，零延遲、絕不誤閃 ULTRA-WIDE
     private var lensSubtitle: String {
@@ -55,7 +58,7 @@ struct FocalLengthPickerView: View {
                 .padding(.bottom, 2)
                 
                 // 2. 垂直焦段按鈕列表 (13mm 再次點擊切換為 26mm 微距，選取時變成微距綠；一般為琥珀黃)
-                VStack(spacing: 4) {
+                VStack(spacing: buttonSpacing) {
                     ForEach(camera.focalPresets) { preset in
                         let isUW = (preset.mm == Int(round(camera.ultraWideBaseMM)))
                         let isMacroActive = (isUW && camera.isMacroMode)
@@ -87,7 +90,7 @@ struct FocalLengthPickerView: View {
                                     .font(.system(size: 8, weight: .medium, design: .monospaced))
                                     .foregroundColor(isSelected ? .black.opacity(0.75) : .white.opacity(0.45))
                             }
-                            .frame(width: 58, height: 23)
+                            .frame(width: 58, height: buttonHeight)
                             .background(
                                 RoundedRectangle(cornerRadius: 6)
                                     .fill(

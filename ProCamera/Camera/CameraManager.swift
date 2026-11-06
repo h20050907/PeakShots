@@ -336,9 +336,17 @@ final class CameraManager: NSObject, ObservableObject {
     
     // 黑柔觀景窗即時預覽 (由 CameraPreviewView 註冊，在主執行緒接收合成後的影像)
     var mistPreviewHandler: ((CGImage?) -> Void)?
-    /// UI 的 100% 對應舊版 70% 的實際光暈強度
-    static let mistMaxStrength: CGFloat = 0.7
+    /// UI 的 100% 強度 = 前一版 100% 的 1.4 倍 (0.7 × 1.4 = 0.98)，演算法不變，僅放大強度係數
+    static let mistMaxStrength: CGFloat = 0.98
     private var lastMistPreviewTime: Double = 0.0
+    
+    // 4. 浮水印 (照片下方黑色資訊條：左下 Logo + App 名稱，右下時間與 EXIF)
+    @Published var isWatermarkEnabled: Bool = UserDefaults.standard.bool(forKey: "PeakShots.watermarkEnabled") {
+        didSet { UserDefaults.standard.set(isWatermarkEnabled, forKey: "PeakShots.watermarkEnabled") }
+    }
+    
+    // 直向 UI 版面 (由實體重力感測決定)：直向時觀景窗旋轉角度需額外 +90°
+    private var isPortraitLayoutActive: Bool = false
     private var mistPreviewActive: Bool = false
     private var isAppActiveForGPU: Bool = true
     
@@ -1369,8 +1377,10 @@ final class CameraManager: NSObject, ObservableObject {
         }
     }
     
-    private func applyPreviewRotation(angle: CGFloat, previewLayer: AVCaptureVideoPreviewLayer) {
+    private func applyPreviewRotation(angle rawAngle: CGFloat, previewLayer: AVCaptureVideoPreviewLayer) {
         guard let connection = previewLayer.connection else { return }
+        // 直向版面：整個介面在橫向視窗內旋轉 -90°，因此觀景窗畫面需額外 +90° 才能維持地平線水平
+        let angle = isPortraitLayoutActive ? (rawAngle + 90).truncatingRemainder(dividingBy: 360) : rawAngle
         if connection.isVideoRotationAngleSupported(angle) {
             connection.videoRotationAngle = angle
         }
@@ -1389,10 +1399,22 @@ final class CameraManager: NSObject, ObservableObject {
     private func applyCaptureRotation(angle: CGFloat) {
         sessionQueue.async { [weak self] in
             guard let self = self else { return }
-            // 只有實體拍照輸出 photoOutput 才綁定 HorizonLevelCapture，保證照片儲存至相簿時的 EXIF 正向
+            // 照片方向一律以實體重力方向為準 (不受系統直向鎖定影響)，確保地平線永遠朝下
+            let physicalAngle = PhysicalOrientationMonitor.shared.captureRotationAngle
             if let photoConn = self.photoOutput.connection(with: .video),
-               photoConn.isVideoRotationAngleSupported(angle) {
-                photoConn.videoRotationAngle = angle
+               photoConn.isVideoRotationAngleSupported(physicalAngle) {
+                photoConn.videoRotationAngle = physicalAngle
+            }
+        }
+    }
+    
+    /// 切換直向 / 橫向版面時呼叫：重新套用觀景窗與即時串流旋轉角度
+    func setPortraitLayout(_ portrait: Bool) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, self.isPortraitLayoutActive != portrait else { return }
+            self.isPortraitLayoutActive = portrait
+            if let layer = self.boundPreviewLayer, let coord = self.rotationCoordinator {
+                self.applyPreviewRotation(angle: coord.videoRotationAngleForHorizonLevelPreview, previewLayer: layer)
             }
         }
     }
@@ -2860,9 +2882,9 @@ final class CameraManager: NSObject, ObservableObject {
                 settings.flashMode = .off
             }
             
-            if let connection = self.photoOutput.connection(with: .video),
-               let coordinator = self.rotationCoordinator {
-                let angle = coordinator.videoRotationAngleForHorizonLevelCapture
+            if let connection = self.photoOutput.connection(with: .video) {
+                // 以實體重力方向決定照片方向：正拿 0°、直拿 90°、拿反 180°、倒立直拿 270° (地平線永遠朝下)
+                let angle = PhysicalOrientationMonitor.shared.captureRotationAngle
                 if connection.isVideoRotationAngleSupported(angle) {
                     connection.videoRotationAngle = angle
                 }
@@ -3210,7 +3232,7 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
         var finalPhotoData = photoData
         let currentMist = self.blackMistIntensity
         let currentFilter = self.activeFilter
-        if !isRaw, (currentMist > 0 || currentFilter != .standard || self.activeContrastStep != 0 || self.activeSaturationStep != 0) {
+        if !isRaw, (currentMist > 0 || currentFilter != .standard || self.activeContrastStep != 0 || self.activeSaturationStep != 0 || self.isWatermarkEnabled) {
             if let result = self.processPhotoWithFilterAndMistPreservingEXIF(photo: photo, originalData: photoData, filter: currentFilter, intensity: currentMist) {
                 finalPhotoData = result.data
                 thumbSource = result.thumb
@@ -3264,9 +3286,15 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
     
     /// 套用風格濾鏡與黑柔濾鏡，並將原照片的 100% 完整 EXIF / TIFF / MakerApple / GPS 元資料寫入輸出影像 (HEIF 格式)
     private func processPhotoWithFilterAndMistPreservingEXIF(photo: AVCapturePhoto, originalData: Data, filter: CameraFilter, intensity: Int) -> (data: Data, thumb: UIImage)? {
-        guard filter != .standard || intensity > 0 || activeContrastStep != 0 || activeSaturationStep != 0 else { return nil }
-        guard let srcImg = UIImage(data: originalData) else { return nil }
-        guard var ciImage = CIImage(image: srcImg) ?? (srcImg.cgImage.map { CIImage(cgImage: $0) }) else { return nil }
+        let watermark = self.isWatermarkEnabled
+        guard filter != .standard || intensity > 0 || activeContrastStep != 0 || activeSaturationStep != 0 || watermark else { return nil }
+        // 以 EXIF Orientation 將像素直接轉正 (地平線朝下)，後續濾鏡、黑柔與浮水印皆在正立影像上處理
+        guard var ciImage = CIImage(data: originalData, options: [.applyOrientationProperty: true]) else { return nil }
+        let sourceColorSpace = ciImage.colorSpace
+        let rawExt = ciImage.extent
+        if rawExt.origin != .zero {
+            ciImage = ciImage.transformed(by: CGAffineTransform(translationX: -rawExt.origin.x, y: -rawExt.origin.y))
+        }
         let extent = ciImage.extent
         
         // 1. 若開啟黑柔濾鏡，於光學階段優先套用高光漫射光暈 (真實物理光學順序)
@@ -3287,10 +3315,19 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
         }
         
         // 2. 套用指定風格濾鏡與對比度/飽和度 (將色調曲線、黑白反差、膠片調色統一作用於光學畫面)
-        let finalCI = filter.apply(to: ciImage, contrastStep: activeContrastStep, saturationStep: activeSaturationStep).cropped(to: extent)
+        var finalCI = filter.apply(to: ciImage, contrastStep: activeContrastStep, saturationStep: activeSaturationStep).cropped(to: extent)
+        var outputExtent = extent
         
-        let targetColorSpace = ciImage.colorSpace ?? CameraManager.sRGBColorSpace
-        guard let outputCG = self.ciContext.createCGImage(finalCI, from: extent, format: .BGRA8, colorSpace: targetColorSpace) else { return nil }
+        // 3. 浮水印：在照片下方延伸黑色資訊條 (照片本體像素完全不被覆蓋)
+        if watermark, let bar = self.makeWatermarkBar(width: extent.width, shortSide: min(extent.width, extent.height), metadata: photo.metadata) {
+            let barH = bar.extent.height
+            let lifted = finalCI.transformed(by: CGAffineTransform(translationX: 0, y: barH))
+            finalCI = lifted.composited(over: bar)
+            outputExtent = CGRect(x: 0, y: 0, width: extent.width, height: extent.height + barH)
+        }
+        
+        let targetColorSpace = sourceColorSpace ?? CameraManager.sRGBColorSpace
+        guard let outputCG = self.ciContext.createCGImage(finalCI, from: outputExtent, format: .BGRA8, colorSpace: targetColorSpace) else { return nil }
         
         // 3. 完整複製原照片之 Metadata (含 Exif, TIFF, MakerApple, GPS, 鏡頭參數等)
         var metadata: [String: Any] = photo.metadata
@@ -3341,6 +3378,81 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
         }
         
         return nil
+    }
+    
+    /// 浮水印資訊條：黑底，左下 App Logo + 名稱，右下 EXIF 參數與拍攝時間 (高度 = 照片短邊 9%)
+    private func makeWatermarkBar(width: CGFloat, shortSide: CGFloat, metadata: [String: Any]) -> CIImage? {
+        let barH = round(shortSide * 0.09)
+        guard width > 0, barH > 0 else { return nil }
+        
+        // --- EXIF 字串 ---
+        let exif = metadata[kCGImagePropertyExifDictionary as String] as? [String: Any] ?? [:]
+        var parts: [String] = []
+        let mm = self.sessionTargetFocalMM
+        if mm > 0 {
+            parts.append("\(mm)mm")
+        } else if let f35 = (exif[kCGImagePropertyExifFocalLenIn35mmFilm as String] as? NSNumber)?.intValue {
+            parts.append("\(f35)mm")
+        }
+        if let fnum = (exif[kCGImagePropertyExifFNumber as String] as? NSNumber)?.doubleValue {
+            var s = String(format: "%.2f", fnum)
+            while s.hasSuffix("0") { s.removeLast() }
+            if s.hasSuffix(".") { s.removeLast() }
+            parts.append("f/\(s)")
+        }
+        if let t = (exif[kCGImagePropertyExifExposureTime as String] as? NSNumber)?.doubleValue, t > 0 {
+            parts.append(t < 1.0 ? "1/\(Int(round(1.0 / t)))s" : String(format: "%.1fs", t))
+        }
+        if let isoArr = exif[kCGImagePropertyExifISOSpeedRatings as String] as? [NSNumber], let iso = isoArr.first {
+            parts.append("ISO \(iso.intValue)")
+        }
+        let exifLine = parts.joined(separator: "   ")
+        let df = DateFormatter()
+        df.dateFormat = "yyyy.MM.dd  HH:mm"
+        let timeLine = df.string(from: Date())
+        
+        // --- 繪製 ---
+        let size = CGSize(width: width, height: barH)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+        let img = renderer.image { ctx in
+            UIColor.black.setFill()
+            ctx.fill(CGRect(origin: .zero, size: size))
+            
+            let pad = barH * 0.42
+            // 左：App Logo (圓角方形)
+            let logoSize = barH * 0.50
+            let logoRect = CGRect(x: pad, y: (barH - logoSize) / 2.0, width: logoSize, height: logoSize)
+            if let logo = UIImage(named: "AppLogo") {
+                ctx.cgContext.saveGState()
+                UIBezierPath(roundedRect: logoRect, cornerRadius: logoSize * 0.225).addClip()
+                logo.draw(in: logoRect)
+                ctx.cgContext.restoreGState()
+            }
+            // 左：App 名稱
+            let nameFont = UIFont.systemFont(ofSize: barH * 0.25, weight: .bold)
+            let nameAttr: [NSAttributedString.Key: Any] = [.font: nameFont, .foregroundColor: UIColor.white, .kern: barH * 0.004]
+            let name = NSAttributedString(string: "PeakShots", attributes: nameAttr)
+            let nameSize = name.size()
+            name.draw(at: CGPoint(x: logoRect.maxX + barH * 0.20, y: (barH - nameSize.height) / 2.0))
+            
+            // 右：EXIF (上) + 時間 (下)，靠右對齊
+            let exifFont = UIFont.monospacedDigitSystemFont(ofSize: barH * 0.20, weight: .semibold)
+            let timeFont = UIFont.monospacedDigitSystemFont(ofSize: barH * 0.155, weight: .regular)
+            let exifStr = NSAttributedString(string: exifLine, attributes: [.font: exifFont, .foregroundColor: UIColor.white])
+            let timeStr = NSAttributedString(string: timeLine, attributes: [.font: timeFont, .foregroundColor: UIColor(white: 0.62, alpha: 1.0)])
+            let eSize = exifStr.size()
+            let tSize = timeStr.size()
+            let gap = barH * 0.05
+            let totalH = eSize.height + gap + tSize.height
+            let top = (barH - totalH) / 2.0
+            exifStr.draw(at: CGPoint(x: width - pad - eSize.width, y: top))
+            timeStr.draw(at: CGPoint(x: width - pad - tSize.width, y: top + eSize.height + gap))
+        }
+        guard let cg = img.cgImage else { return nil }
+        return CIImage(cgImage: cg)
     }
     
     static func uiOrientation(fromEXIF value: UInt32) -> UIImage.Orientation {

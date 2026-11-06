@@ -1,6 +1,75 @@
 import SwiftUI
 import CoreMotion
 
+/// 手機實體握持方向 (以重力加速度判斷，不受系統「直向鎖定」影響)
+enum PhysicalOrientation: Equatable {
+    case landscapeNormal    // 動態島在左、充電孔在右 (App 介面原生方向)
+    case landscapeReversed  // 動態島在右、充電孔在左 (手機拿反)
+    case portrait           // 動態島在上、充電孔在下
+    case portraitUpsideDown // 動態島在下
+    
+    /// 後鏡頭照片連線 videoRotationAngle：讓成像永遠「地平線朝下」
+    var captureRotationAngle: CGFloat {
+        switch self {
+        case .landscapeNormal: return 0
+        case .portrait: return 90
+        case .landscapeReversed: return 180
+        case .portraitUpsideDown: return 270
+        }
+    }
+}
+
+/// 實體方向監聽器 (CoreMotion 重力向量 + 遲滯判斷，避免在 45° 附近來回跳動；平放時維持上一次方向)
+final class PhysicalOrientationMonitor: ObservableObject {
+    static let shared = PhysicalOrientationMonitor()
+    
+    @Published private(set) var orientation: PhysicalOrientation = .landscapeNormal
+    /// 介面版面是否採用直向 (僅正立直向切換；倒立直向維持上一個版面)
+    @Published private(set) var isPortraitLayout: Bool = false
+    
+    private let motionManager = CMMotionManager()
+    private let lock = NSLock()
+    private var _captureAngle: CGFloat = 0
+    
+    /// 執行緒安全：供拍照佇列在按下快門瞬間讀取
+    var captureRotationAngle: CGFloat {
+        lock.lock(); defer { lock.unlock() }
+        return _captureAngle
+    }
+    
+    private init() {
+        guard motionManager.isAccelerometerAvailable else { return }
+        motionManager.accelerometerUpdateInterval = 1.0 / 12.0
+        motionManager.startAccelerometerUpdates(to: .main) { [weak self] data, _ in
+            guard let self = self, let a = data?.acceleration else { return }
+            // 平放 (朝天/朝地) 時不改變方向
+            if abs(a.z) > 0.82 { return }
+            let threshold = 0.62
+            var next: PhysicalOrientation? = nil
+            if a.x <= -threshold && abs(a.x) > abs(a.y) {
+                next = .landscapeNormal
+            } else if a.x >= threshold && abs(a.x) > abs(a.y) {
+                next = .landscapeReversed
+            } else if a.y <= -threshold && abs(a.y) > abs(a.x) {
+                next = .portrait
+            } else if a.y >= threshold && abs(a.y) > abs(a.x) {
+                next = .portraitUpsideDown
+            }
+            guard let n = next, n != self.orientation else { return }
+            self.lock.lock(); self._captureAngle = n.captureRotationAngle; self.lock.unlock()
+            self.orientation = n
+            switch n {
+            case .portrait:
+                if !self.isPortraitLayout { self.isPortraitLayout = true }
+            case .landscapeNormal, .landscapeReversed:
+                if self.isPortraitLayout { self.isPortraitLayout = false }
+            case .portraitUpsideDown:
+                break
+            }
+        }
+    }
+}
+
 /// 專業電子水平儀監聽器 (以 CoreMotion 30Hz 高頻更新，精準感測 Landscape Right 水平傾角，水平維持一段時間後自動淡出，傾斜時即時再現)
 final class HorizonLevelMonitor: ObservableObject {
     @Published var angleDegrees: Double = 0.0
@@ -39,8 +108,10 @@ final class HorizonLevelMonitor: ObservableObject {
             // 在 Landscape Right 橫向握持下 (USB-C 在右，動態島在左，相機控制鍵在上方 +X)：
             // 地球重力垂直向下方向為 -gravity.x (因為頂部為 +X，底部為 -X)
             // 螢幕水平向右分量為 -gravity.y
-            let screenRight = -motion.gravity.y
-            let screenDown = -motion.gravity.x
+            // 直向版面 (動態島在上) 時：螢幕向右為 +X，螢幕向下為 -Y
+            let isPortrait = PhysicalOrientationMonitor.shared.isPortraitLayout
+            let screenRight = isPortrait ? motion.gravity.x : -motion.gravity.y
+            let screenDown = isPortrait ? -motion.gravity.y : -motion.gravity.x
             
             // 計算橫滾傾角 (Roll)：正立水平橫握時 screenRight ≈ 0, screenDown > 0 (deg ≈ 0°)
             let rad = atan2(screenRight, screenDown)
